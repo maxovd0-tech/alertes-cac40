@@ -12,6 +12,10 @@ Secrets GitHub utilisés (Settings > Secrets and variables > Actions) :
   NTFY_TOPIC     le nom secret de ton canal ntfy (notifications sur le téléphone)
   MAIL_USER, MAIL_PASSWORD, MAIL_TO   (facultatif) pour recevoir aussi un e-mail
   SMTP_HOST, SMTP_PORT                (facultatif) par défaut Gmail : smtp.gmail.com / 465
+Variables GitHub facultatives (Settings > Secrets and variables > Actions > onglet Variables) :
+  SEUIL_MOUVEMENT  % de variation du jour qui déclenche une notif « gros mouvement »
+                   sur n'importe quelle valeur du CAC 40 (défaut 10 ; 0 = désactivé)
+  RECAP            mets 0 pour ne plus recevoir le récap de clôture (activé par défaut)
 Aucune dépendance : bibliothèque standard Python uniquement.
 """
 import json, os, smtplib, ssl, sys, time, urllib.parse, urllib.request
@@ -68,6 +72,19 @@ def market_window(now):
     """Vrai pendant la séance de Paris (lun–ven), avec une marge pour la clôture."""
     m = now.hour * 60 + now.minute
     return now.weekday() < 5 and 8 * 60 + 55 <= m <= 17 * 60 + 50
+
+
+def is_today(q, now):
+    """Vrai si le cours date bien de la séance du jour (évite les faux signaux avant l'ouverture / jours fériés)."""
+    t = q.get("t") if q else None
+    return bool(t) and datetime.fromtimestamp(t, PARIS).date() == now.date()
+
+
+def seuil_mouvement():
+    try:
+        return float(env("SEUIL_MOUVEMENT", "10").replace(",", "."))
+    except ValueError:
+        return 10.0
 
 
 def page_url():
@@ -170,6 +187,77 @@ def check_alerts(quotes, config, state):
     return fired
 
 
+# ------------------------------------------------------------------ gros mouvements
+def check_movers(quotes, state, now, seuil):
+    """Toute valeur du CAC 40 qui bouge de ±seuil % dans la journée (une notif par valeur et par sens, par jour)."""
+    if seuil <= 0:
+        return []
+    today = now.strftime("%Y-%m-%d")
+    mv = state.get("movers") or {}
+    if mv.get("date") != today:
+        mv = {"date": today, "sent": []}
+    out = []
+    for sym, name in STOCKS.items():
+        q = quotes.get(sym)
+        if not q or q.get("pct") is None or not is_today(q, now):
+            continue
+        pct = q["pct"]
+        if abs(pct) < seuil:
+            continue
+        key = sym + ("+" if pct > 0 else "-")
+        if key in mv["sent"]:
+            continue
+        mv["sent"].append(key)
+        out.append({"name": name, "down": pct < 0,
+                    "msg": f"{name} : {'+' if pct >= 0 else ''}{fr(pct)} % aujourd'hui — cours {fr(q['price'])} €"})
+    state["movers"] = mv
+    return out
+
+
+# ------------------------------------------------------------------ récap de clôture
+def recap_due(now, state):
+    if env("RECAP", "1") == "0" or now.weekday() >= 5:
+        return False
+    m = now.hour * 60 + now.minute
+    return 17 * 60 + 35 <= m <= 21 * 60 and state.get("recapDate") != now.strftime("%Y-%m-%d")
+
+
+def build_recap(quotes, config, state, now, force=False):
+    def sign(p):
+        return f"{'+' if p >= 0 else ''}{fr(p)} %"
+    rows = [(STOCKS[s], quotes[s]) for s in STOCKS
+            if quotes.get(s) and quotes[s].get("pct") is not None and (force or is_today(quotes[s], now))]
+    if len(rows) < 5:
+        return None  # pas de séance aujourd'hui (jour férié) ou cours indisponibles
+    rows.sort(key=lambda r: r[1]["pct"], reverse=True)
+    lines = []
+    idx = quotes.get(INDEX)
+    if idx and idx.get("pct") is not None:
+        lines.append(f"CAC 40 : {fr(idx['price'])} pts ({sign(idx['pct'])})")
+    lines.append("")
+    lines.append("📈 Plus fortes hausses :")
+    lines += [f"  {n} {sign(q['pct'])} ({fr(q['price'])} €)" for n, q in rows[:3]]
+    lines.append("📉 Plus fortes baisses :")
+    lines += [f"  {n} {sign(q['pct'])} ({fr(q['price'])} €)" for n, q in reversed(rows[-3:])]
+    mine = []
+    for a in (config.get("alerts") or []):
+        if isinstance(a, dict) and a.get("sym") in STOCKS and a["sym"] not in mine:
+            mine.append(a["sym"])
+    for s in (config.get("portfolio") or {}):
+        if s in STOCKS and s not in mine:
+            mine.append(s)
+    mine = [s for s in mine if quotes.get(s) and quotes[s].get("pct") is not None]
+    if mine:
+        lines.append("")
+        lines.append("👀 Tes valeurs :")
+        lines += [f"  {STOCKS[s]} {sign(quotes[s]['pct'])} ({fr(quotes[s]['price'])} €)" for s in mine]
+    start = int(datetime(now.year, now.month, now.day, tzinfo=PARIS).timestamp() * 1000)
+    n = sum(1 for h in state.get("history", []) if (h.get("t") or 0) >= start)
+    lines.append("")
+    lines.append(f"🔔 Alertes déclenchées aujourd'hui : {n}")
+    return "\n".join(lines)
+
+
 # ------------------------------------------------------------------ envois
 def send_ntfy(title, message, down=False, priority=4):
     topic = env("NTFY_TOPIC")
@@ -215,13 +303,16 @@ def main():
     now = datetime.now(PARIS)
     manual = env("MANUAL") == "1"
     test = env("TEST") == "1"
+    force_recap = env("FORCE_RECAP") == "1"
 
     if test:
         print("Test des notifications…")
         print(" ", send_ntfy("✅ Test – Alertes CAC 40", "Si tu vois ceci, les notifications fonctionnent !", priority=3))
         print(" ", send_mail("✅ Test – Alertes CAC 40", "Si tu lis ceci, les e-mails d'alerte fonctionnent."))
 
-    if not manual and not market_window(now):
+    state = load(STATE_FILE, {"alerts": {}, "history": []})
+    state.setdefault("alerts", {}); state.setdefault("history", [])
+    if not manual and not market_window(now) and not recap_due(now, state):
         print(f"{now:%d/%m %H:%M} : Bourse fermée, rien à faire.")
         return 0
 
@@ -232,6 +323,7 @@ def main():
         return 0 if not test else 1
     print(f"  {len(quotes)} cours récupérés.")
     save(QUOTES_FILE, {"updated": int(time.time()), "open": market_window(now), "quotes": quotes})
+    in_session = market_window(now)
 
     raw = env("ALERTES")
     try:
@@ -239,9 +331,8 @@ def main():
     except json.JSONDecodeError:
         print("⚠ Le secret ALERTES n'est pas valide : recopie-le depuis la page (bouton « Copier pour GitHub »).")
         config = {}
-    state = load(STATE_FILE, {"alerts": {}, "history": []})
-    state.setdefault("alerts", {}); state.setdefault("history", [])
-    fired = check_alerts(quotes, config, state)
+    fired = check_alerts(quotes, config, state) if (in_session or manual) else []
+    movers = check_movers(quotes, state, now, seuil_mouvement()) if (in_session or manual) else []
     state["checked"] = int(time.time())
     state["count"] = len(config.get("alerts") or [])
     save(STATE_FILE, state)
@@ -252,6 +343,26 @@ def main():
         print("  🔔", f["msg"])
         print("    ", send_ntfy(f"🔔 {f['name']}", text, down=f["down"], priority=5 if f["down"] else 4))
         print("    ", send_mail(f"🔔 Alerte CAC 40 : {f['msg'][:90]}", text))
+
+    for f in movers:
+        print("  🚀" if not f["down"] else "  💥", f["msg"])
+        print("    ", send_ntfy(f"{'💥' if f['down'] else '🚀'} Gros mouvement : {f['name']}", f["msg"],
+                                down=f["down"], priority=4))
+        print("    ", send_mail(f"Gros mouvement CAC 40 : {f['msg'][:90]}", f["msg"]))
+
+    if force_recap or recap_due(now, state):
+        recap = build_recap(quotes, config, state, now, force=force_recap)
+        if recap:
+            print("  📊 Récap de clôture :")
+            print("    " + recap.replace("\n", "\n    "))
+            print("    ", send_ntfy(f"📊 Clôture du {now:%d/%m}", recap, priority=3))
+            print("    ", send_mail(f"📊 Récap CAC 40 – clôture du {now:%d/%m}", recap))
+        else:
+            print("  Pas de séance aujourd'hui : pas de récap.")
+        if not force_recap:
+            state["recapDate"] = now.strftime("%Y-%m-%d")
+
+    save(STATE_FILE, state)
     return 0
 
 
