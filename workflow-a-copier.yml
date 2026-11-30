@@ -1,0 +1,58 @@
+# Surveillance automatique des alertes CAC 40
+# Tourne sur les serveurs de GitHub : ton ordinateur et ton téléphone peuvent rester éteints.
+name: Alertes CAC 40
+
+on:
+  schedule:
+    # Toutes les 15 min, du lundi au vendredi, de 7h à 16h45 UTC
+    # (= couvre la séance de Paris 9h00–17h30 en heure d'hiver comme en heure d'été)
+    - cron: "*/15 7-16 * * 1-5"
+  workflow_dispatch:      # bouton « Run workflow » pour lancer à la main
+    inputs:
+      test:
+        description: "Envoyer une notification de test"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write         # pour enregistrer les cours dans docs/data
+
+concurrency:
+  group: alertes
+  cancel-in-progress: false
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Vérifier les cours et les alertes
+        env:
+          ALERTES: ${{ secrets.ALERTES }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MAIL_USER: ${{ secrets.MAIL_USER }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+        run: python scripts/check.py
+
+      - name: Enregistrer les cours pour la page
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau."
+          else
+            git commit -q -m "Cours du $(TZ=Europe/Paris date '+%d/%m %H:%M')"
+            git pull -q --rebase && git push -q
+          fi

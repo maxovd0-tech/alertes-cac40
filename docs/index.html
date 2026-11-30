@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alertes CAC 40</title>
+<meta name="theme-color" content="#1d2bd8">
+<meta name="description" content="Cours du CAC 40, mon portefeuille et mes alertes de prix.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CAC 40">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Spectral:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="idxrow">
+    <h1>CAC 40</h1>
+    <span id="idxPrice" class="idxp">—</span>
+    <span id="idxChg" class="chg">—</span>
+  </div>
+  <div class="sub">
+    <span id="marketState" class="pill">…</span>
+    <span id="lastCheck" class="muted">Chargement…</span>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main>
+  <!-- ===== Marché ===== -->
+  <section class="view" id="v-market">
+    <div class="tools">
+      <input id="search" type="search" placeholder="Rechercher une action…" autocomplete="off">
+      <select id="sortBy" aria-label="Trier">
+        <option value="name">A → Z</option>
+        <option value="chgDesc">Hausses</option>
+        <option value="chgAsc">Baisses</option>
+      </select>
+    </div>
+    <ul id="marketList" class="list"></ul>
+  </section>
+
+  <!-- ===== Mes actions ===== -->
+  <section class="view" id="v-portfolio" hidden>
+    <div class="card total" id="pfTotal" hidden></div>
+    <ul id="pfList" class="list"></ul>
+    <p id="pfEmpty" class="empty">Aucune action enregistrée.<br>Dans l'onglet <b>Marché</b>, touche ☆ pour en ajouter une.</p>
+  </section>
+
+  <!-- ===== Alertes ===== -->
+  <section class="view" id="v-alerts" hidden>
+    <div class="card sync" id="syncCard" hidden>
+      <b>⚠ Tes alertes ont changé</b>
+      <p>Pour être prévenu même téléphone éteint, envoie-les à GitHub (30 secondes) :</p>
+      <ol>
+        <li><button class="btn" id="btnCopyCfg">1. Copier mes alertes</button></li>
+        <li><a class="btn ghost" id="lnkSecret" target="_blank" rel="noopener">2. Ouvrir GitHub</a>
+          <small>→ secret <b>ALERTES</b> → ✎ → colle → <i>Update secret</i></small></li>
+        <li><button class="btn ghost" id="btnSynced">3. C'est fait ✓</button></li>
+      </ol>
+    </div>
+    <button class="btn wide" id="btnNewAlert">+ Nouvelle alerte</button>
+    <ul id="alertList" class="list"></ul>
+    <p id="alEmpty" class="empty">Aucune alerte.<br>Touche 🔔 à côté d'une action pour en créer une.</p>
+  </section>
+
+  <!-- ===== Réglages ===== -->
+  <section class="view" id="v-settings" hidden>
+    <div class="card">
+      <h2>Installer sur le téléphone</h2>
+      <p id="installHelp"></p>
+      <button class="btn" id="btnInstall" hidden>Installer l'application</button>
+    </div>
+    <div class="card">
+      <h2>Notifications</h2>
+      <p>Les alertes arrivent par l'appli gratuite <b>ntfy</b> (App Store / Play Store). Abonne-toi dedans au nom secret enregistré dans GitHub (<code>NTFY_TOPIC</code>).</p>
+      <p class="muted small">Pas encore de nom ? En voici un, difficile à deviner :</p>
+      <div class="copyrow"><code id="topicSuggest"></code><button class="btn ghost small" id="btnCopyTopic">Copier</button></div>
+    </div>
+    <div class="card">
+      <h2>Connexion GitHub</h2>
+      <p id="ghInfo" class="small"></p>
+      <label class="small">Dépôt (rempli automatiquement)
+        <input id="ghRepo" placeholder="moncompte/alertes-cac40">
+      </label>
+      <p id="checkInfo" class="muted small"></p>
+    </div>
+    <div class="card">
+      <h2>Sauvegarde</h2>
+      <p class="small">Tes actions et alertes sont gardées sur ce téléphone. Copie une sauvegarde pour les transférer sur un autre appareil.</p>
+      <div class="row">
+        <button class="btn ghost" id="btnExport">Copier la sauvegarde</button>
+        <button class="btn ghost" id="btnImport">Restaurer</button>
+      </div>
+      <textarea id="ioBox" rows="4" hidden placeholder="Colle ici ta sauvegarde puis touche « Restaurer »"></textarea>
+    </div>
+    <p class="muted small center">Cours Yahoo Finance, mis à jour toutes les 15 min pendant la séance (différé d'environ 15 min).<br>Outil personnel, pas un conseil en investissement.</p>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Navigation">
+  <button data-tab="market" class="on"><span>📈</span>Marché</button>
+  <button data-tab="portfolio"><span>★</span>Mes actions</button>
+  <button data-tab="alerts"><span>🔔</span>Alertes<i id="syncDot" hidden></i></button>
+  <button data-tab="settings"><span>⚙</span>Réglages</button>
+</nav>
+
+<!-- Alerte -->
+<dialog id="dlgAlert">
+  <form id="formAlert">
+    <h3>Nouvelle alerte</h3>
+    <label>Action <select id="faSymbol"></select></label>
+    <p class="muted small" id="faCurrent"></p>
+    <label>Me prévenir quand…
+      <select id="faType">
+        <option value="above">le cours dépasse (€)</option>
+        <option value="below">le cours passe sous (€)</option>
+        <option value="dayUp">la hausse du jour dépasse (%)</option>
+        <option value="dayDown">la baisse du jour dépasse (%)</option>
+        <option value="gainPct">ma plus-value dépasse (% vs PRU)</option>
+        <option value="lossPct">ma moins-value dépasse (% vs PRU)</option>
+      </select>
+    </label>
+    <label>Seuil <input id="faValue" type="number" step="0.01" min="0" inputmode="decimal" required></label>
+    <label class="chk"><input type="checkbox" id="faRepeat"> Me prévenir à chaque fois (sinon une seule fois)</label>
+    <label>Note (facultatif) <input id="faNote" type="text" maxlength="80" placeholder="ex : vendre la moitié"></label>
+    <div class="row end">
+      <button type="button" class="btn ghost" data-close>Annuler</button>
+      <button type="submit" class="btn">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Portefeuille -->
+<dialog id="dlgPf">
+  <form id="formPf">
+    <h3 id="fpTitle">Ajouter</h3>
+    <label>Nombre d'actions <input id="fpQty" type="number" step="1" min="0" inputmode="numeric"></label>
+    <label>Prix de revient unitaire (€) <input id="fpPru" type="number" step="0.01" min="0" inputmode="decimal"></label>
+    <p class="muted small">Facultatif : tu peux juste suivre l'action.</p>
+    <div class="row end">
+      <button type="button" class="btn danger" id="fpRemove" hidden>Retirer</button>
+      <button type="button" class="btn ghost" data-close>Annuler</button>
+      <button type="submit" class="btn">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
