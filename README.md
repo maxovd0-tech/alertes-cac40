@@ -162,6 +162,43 @@ Au plus tard 15 minutes après (pendant la séance), chaque alerte passe à **«
 
 ---
 
+## Inviter quelqu'un sur TON appli 👥
+
+Ton invité utilise la même adresse que toi et crée **ses propres alertes**. Il reçoit **ses propres notifications**, et il met à jour ses alertes **lui-même**. Tu n'as à intervenir qu'une seule fois. Tu peux inviter jusqu'à 5 personnes.
+
+> Ses alertes sont rangées dans un fichier `alertes/<prénom>.txt` du dépôt, **chiffré** : sans sa clé, c'est illisible, même si le dépôt est public.
+
+### Toi, le propriétaire : l'inviter sur le dépôt
+1. Dans ton dépôt : **Settings** → **Collaborators** → **Add people**.
+2. Tape son nom d'utilisateur GitHub (il doit avoir créé un compte gratuit), puis **Add to repository**.
+3. Il reçoit une invitation par e-mail qu'il doit **accepter**.
+
+### Lui, l'invité : configurer l'appli
+1. Il ouvre l'adresse de l'appli (`https://TONPSEUDO.github.io/alertes-cac40/`) sur son téléphone et l'installe sur l'écran d'accueil (étape 7).
+2. Il va dans **Réglages** → **Mon profil** et coche **« Je suis invité sur ce dépôt »**. Il indique son **prénom** (sans accent ni espace) et, s'il le souhaite, son **e-mail**.
+3. Il installe l'appli **ntfy**, touche **+** et s'abonne au **nom secret** affiché (bouton Copier).
+4. Il touche **Copier ma fiche** et te l'envoie (SMS, WhatsApp…).
+
+### Toi : enregistrer sa fiche (une seule fois)
+1. **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+2. **Name** : `AMI1` (puis `AMI2`, `AMI3`… pour les invités suivants).
+3. **Secret** : colle sa fiche, qui commence par `{"nom":`. Clique sur **Add secret**.
+
+### Lui : créer et envoyer ses alertes
+1. Il crée ses alertes dans l'appli. L'encadré jaune apparaît dans l'onglet 🔔.
+2. Il touche **1. Copier mes alertes** (le texte est chiffré et commence par `CAC40v1:`).
+3. Il touche **2. Créer mon fichier** la première fois, puis **2. Ouvrir mon fichier** les fois suivantes. GitHub s'ouvre, et il doit être connecté à son compte.
+   - **La première fois** : le nom du fichier est déjà rempli. Il colle le texte dans la grande zone, puis touche **Commit changes** (deux fois).
+   - **Les fois suivantes** : il **efface tout** l'ancien texte, colle le nouveau, puis touche **Commit changes** (deux fois).
+4. Il revient dans l'appli et touche **3. C'est fait ✓**.
+
+Ses alertes sont surveillées dès la vérification suivante. Il reçoit aussi le récap de clôture et les alertes « gros mouvement » sur son téléphone.
+
+> ⚠ En tant que collaborateur, ton invité peut aussi modifier le code du dépôt. N'invite que des personnes de confiance.
+> 💾 La clé de l'invité est stockée sur son téléphone. S'il change de téléphone, il doit d'abord faire **Réglages → Copier la sauvegarde**, puis **Restaurer** sur le nouveau. Sinon, il refait sa fiche et tu remplaces le secret `AMI…`.
+
+---
+
 ## Partager l'appli 🤝
 
 Chaque personne a besoin de **sa propre copie**, parce que les alertes et les notifications sont personnelles.
@@ -182,7 +219,7 @@ Chaque personne a besoin de **sa propre copie**, parce que les alertes et les no
 
 | Public (visible sur internet)          | Privé (secrets GitHub ou ton téléphone)              |
 |----------------------------------------|------------------------------------------------------|
-| le code de l'appli                     | tes alertes et seuils (`ALERTES`)                    |
+| le code de l'appli                     | tes alertes et seuils (`ALERTES`) ; celles des invités sont chiffrées dans `alertes/` |
 | les cours du CAC 40                    | tes prix de revient                                  |
 | l'heure des vérifications              | ton nom de canal ntfy (`NTFY_TOPIC`)                 |
 |                                        | ton e-mail et ton mot de passe d'application         |

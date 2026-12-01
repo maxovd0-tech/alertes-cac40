@@ -62,7 +62,7 @@
       <ol>
         <li><button class="btn" id="btnCopyCfg">1. Copier mes alertes</button></li>
         <li><a class="btn ghost" id="lnkSecret" target="_blank" rel="noopener">2. Ouvrir GitHub</a>
-          <small>→ secret <b>ALERTES</b> → ✎ → colle → <i>Update secret</i></small></li>
+          <small id="syncHow">→ secret <b>ALERTES</b> → ✎ → colle → <i>Update secret</i></small></li>
         <li><button class="btn ghost" id="btnSynced">3. C'est fait ✓</button></li>
       </ol>
     </div>
@@ -73,6 +73,24 @@
 
   <!-- ===== Réglages ===== -->
   <section class="view" id="v-settings" hidden>
+    <div class="card" id="profileCard">
+      <h2>Mon profil</h2>
+      <label class="chk"><input type="radio" name="mode" value="owner" id="modeOwner"> C'est mon dépôt GitHub (propriétaire)</label>
+      <label class="chk"><input type="radio" name="mode" value="guest" id="modeGuest"> Je suis invité sur ce dépôt</label>
+      <div id="guestBox" hidden>
+        <label>Ton prénom (sans accent ni espace)
+          <input id="gName" type="text" maxlength="20" placeholder="paul" autocomplete="off" autocapitalize="none">
+        </label>
+        <label>Ton e-mail pour recevoir aussi les alertes (facultatif)
+          <input id="gEmail" type="email" placeholder="paul@exemple.fr" autocomplete="email">
+        </label>
+        <p class="small">1. Dans l'appli <b>ntfy</b>, abonne-toi à ton nom secret :</p>
+        <div class="copyrow"><code id="gTopic"></code><button class="btn ghost small" id="btnCopyGTopic">Copier</button></div>
+        <p class="small" style="margin-top:10px">2. Envoie ta <b>fiche</b> au propriétaire du dépôt (SMS, WhatsApp…). Il la colle une seule fois dans GitHub.</p>
+        <button class="btn" id="btnFiche">Copier ma fiche</button>
+        <p class="muted small" style="margin-top:8px">Ta fiche contient ta clé : elle permet de lire tes alertes. Ne l'envoie qu'au propriétaire. Pense aussi à copier une sauvegarde (plus bas) : la clé est dedans.</p>
+      </div>
+    </div>
     <div class="card">
       <h2>Installer sur le téléphone</h2>
       <p id="installHelp"></p>

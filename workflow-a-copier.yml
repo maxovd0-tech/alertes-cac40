@@ -7,12 +7,18 @@ on:
     # Toutes les 15 min, du lundi au vendredi, de 7h à 16h45 UTC
     # (= couvre la séance de Paris 9h00–17h30 en heure d'hiver comme en heure d'été)
     - cron: "*/15 7-16 * * 1-5"
+    # Rattrapage du récap de clôture si GitHub a pris du retard
+    - cron: "10,40 17 * * 1-5"
   workflow_dispatch:      # bouton « Run workflow » pour lancer à la main
     inputs:
       test:
         description: "Envoyer une notification de test"
         type: boolean
         default: true
+      recap:
+        description: "Envoyer le récap de clôture maintenant"
+        type: boolean
+        default: false
 
 permissions:
   contents: write         # pour enregistrer les cours dans docs/data
@@ -32,6 +38,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Installer le déchiffrement (alertes des invités)
+        run: pip install -q cryptography
+
       - name: Vérifier les cours et les alertes
         env:
           ALERTES: ${{ secrets.ALERTES }}
@@ -43,6 +52,14 @@ jobs:
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+          FORCE_RECAP: ${{ github.event_name == 'workflow_dispatch' && inputs.recap && '1' || '0' }}
+          AMI1: ${{ secrets.AMI1 }}
+          AMI2: ${{ secrets.AMI2 }}
+          AMI3: ${{ secrets.AMI3 }}
+          AMI4: ${{ secrets.AMI4 }}
+          AMI5: ${{ secrets.AMI5 }}
+          SEUIL_MOUVEMENT: ${{ vars.SEUIL_MOUVEMENT }}
+          RECAP: ${{ vars.RECAP }}
         run: python scripts/check.py
 
       - name: Enregistrer les cours pour la page

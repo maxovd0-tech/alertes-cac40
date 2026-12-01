@@ -16,9 +16,12 @@ Variables GitHub facultatives (Settings > Secrets and variables > Actions > ongl
   SEUIL_MOUVEMENT  % de variation du jour qui déclenche une notif « gros mouvement »
                    sur n'importe quelle valeur du CAC 40 (défaut 10 ; 0 = désactivé)
   RECAP            mets 0 pour ne plus recevoir le récap de clôture (activé par défaut)
-Aucune dépendance : bibliothèque standard Python uniquement.
+Invités (jusqu'à 5) : secrets AMI1 … AMI5, chacun contenant la « fiche » copiée depuis l'appli de l'invité
+  {"nom": "paul", "cle": "...", "ntfy": "...", "email": "..."}
+  Ses alertes sont dans le fichier alertes/<nom>.txt du dépôt, chiffré avec sa clé (illisible sans elle).
+Dépendance : « cryptography » (installée par le workflow) pour déchiffrer les alertes des invités.
 """
-import json, os, smtplib, ssl, sys, time, urllib.parse, urllib.request
+import base64, hashlib, json, os, re, smtplib, ssl, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.message import EmailMessage
@@ -181,9 +184,6 @@ def check_alerts(quotes, config, state):
                           "down": a["type"] in ("below", "dayDown", "lossPct")})
             state["history"].append({"id": aid, "t": st["firedAt"], "price": q["price"]})
         st["lastMet"] = met
-    # oublie les alertes supprimées
-    state["alerts"] = {k: v for k, v in state["alerts"].items() if k in seen}
-    state["history"] = state["history"][-100:]
     return fired
 
 
@@ -252,15 +252,16 @@ def build_recap(quotes, config, state, now, force=False):
         lines.append("👀 Tes valeurs :")
         lines += [f"  {STOCKS[s]} {sign(quotes[s]['pct'])} ({fr(quotes[s]['price'])} €)" for s in mine]
     start = int(datetime(now.year, now.month, now.day, tzinfo=PARIS).timestamp() * 1000)
-    n = sum(1 for h in state.get("history", []) if (h.get("t") or 0) >= start)
+    ids = {str(a.get("id")) for a in (config.get("alerts") or []) if isinstance(a, dict)}
+    n = sum(1 for h in state.get("history", []) if (h.get("t") or 0) >= start and str(h.get("id")) in ids)
     lines.append("")
     lines.append(f"🔔 Alertes déclenchées aujourd'hui : {n}")
     return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ envois
-def send_ntfy(title, message, down=False, priority=4):
-    topic = env("NTFY_TOPIC")
+def send_ntfy(title, message, down=False, priority=4, topic=None):
+    topic = topic if topic is not None else env("NTFY_TOPIC")
     if not topic:
         return "pas de NTFY_TOPIC"
     body = {"topic": topic, "title": title, "message": message, "priority": priority,
@@ -276,8 +277,9 @@ def send_ntfy(title, message, down=False, priority=4):
         return f"ntfy ÉCHEC : {e}"
 
 
-def send_mail(subject, text):
-    user, pw, to = env("MAIL_USER"), env("MAIL_PASSWORD").replace(" ", ""), env("MAIL_TO")
+def send_mail(subject, text, to=None):
+    user, pw = env("MAIL_USER"), env("MAIL_PASSWORD").replace(" ", "")
+    to = to if to is not None else env("MAIL_TO")
     if not (user and pw and to):
         return "e-mail non configuré"
     host, port = env("SMTP_HOST", "smtp.gmail.com"), int(env("SMTP_PORT", "465"))
@@ -296,6 +298,55 @@ def send_mail(subject, text):
         return "e-mail OK"
     except Exception as e:
         return f"e-mail ÉCHEC : {e}"
+
+
+# ------------------------------------------------------------------ utilisateurs (toi + invités)
+def decrypt(text, key):
+    """Déchiffre le contenu de alertes/<nom>.txt (format CAC40v1:… produit par l'appli)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    text = re.sub(r"\s+", "", text)
+    if not text.startswith("CAC40v1:"):
+        raise ValueError("format inconnu")
+    raw = base64.urlsafe_b64decode(text[8:] + "=" * (-len(text[8:]) % 4))
+    salt, iv, ct = raw[:16], raw[16:28], raw[28:]
+    k = hashlib.pbkdf2_hmac("sha256", key.encode(), salt, 150000, 32)
+    return json.loads(AESGCM(k).decrypt(iv, ct, None).decode())
+
+
+def load_users():
+    users = []
+    raw = env("ALERTES")
+    try:
+        config = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        print("⚠ Le secret ALERTES n'est pas valide : recopie-le depuis la page (bouton « Copier mes alertes »).")
+        config = {}
+    users.append({"nom": "proprietaire", "config": config, "ntfy": None, "email": None})
+    for i in range(1, 6):
+        fiche = env(f"AMI{i}")
+        if not fiche:
+            continue
+        try:
+            f = json.loads(fiche)
+            nom = re.sub(r"[^a-z0-9-]", "", str(f.get("nom", "")).lower())
+            if not nom or not f.get("cle"):
+                raise ValueError("nom ou clé manquant")
+        except Exception as e:
+            print(f"⚠ Secret AMI{i} invalide ({e}) : recopie la fiche de l'invité.")
+            continue
+        path = os.path.join(ROOT, "alertes", nom + ".txt")
+        config = {}
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    config = decrypt(fh.read(), f["cle"])
+            except Exception as e:
+                print(f"⚠ Alertes de {nom} illisibles ({type(e).__name__}) : il doit recopier ses alertes depuis l'appli.")
+        else:
+            print(f"  {nom} : pas encore de fichier alertes/{nom}.txt")
+        users.append({"nom": nom, "config": config,
+                      "ntfy": str(f.get("ntfy") or "").strip(), "email": str(f.get("email") or "").strip()})
+    return users
 
 
 # ------------------------------------------------------------------ programme
@@ -325,42 +376,44 @@ def main():
     save(QUOTES_FILE, {"updated": int(time.time()), "open": market_window(now), "quotes": quotes})
     in_session = market_window(now)
 
-    raw = env("ALERTES")
-    try:
-        config = json.loads(raw) if raw else {}
-    except json.JSONDecodeError:
-        print("⚠ Le secret ALERTES n'est pas valide : recopie-le depuis la page (bouton « Copier pour GitHub »).")
-        config = {}
-    fired = check_alerts(quotes, config, state) if (in_session or manual) else []
-    movers = check_movers(quotes, state, now, seuil_mouvement()) if (in_session or manual) else []
+    users = load_users()
+    active = in_session or manual
+    fired_by = {u["nom"]: (check_alerts(quotes, u["config"], state) if active else []) for u in users}
+    movers = check_movers(quotes, state, now, seuil_mouvement()) if active else []
+    # oublie les alertes supprimées (de tout le monde)
+    seen = {str(a.get("id")) for u in users for a in (u["config"].get("alerts") or []) if isinstance(a, dict)}
+    state["alerts"] = {k: v for k, v in state["alerts"].items() if k in seen}
+    state["history"] = state["history"][-200:]
     state["checked"] = int(time.time())
-    state["count"] = len(config.get("alerts") or [])
+    state["counts"] = {u["nom"]: len(u["config"].get("alerts") or []) for u in users}
+    state["count"] = state["counts"]["proprietaire"]
     save(STATE_FILE, state)
 
-    print(f"  {state['count']} alerte(s) surveillée(s), {len(fired)} déclenchée(s).")
-    for f in fired:
-        text = f["msg"] + (f"\nNote : {f['note']}" if f["note"] else "")
-        print("  🔔", f["msg"])
-        print("    ", send_ntfy(f"🔔 {f['name']}", text, down=f["down"], priority=5 if f["down"] else 4))
-        print("    ", send_mail(f"🔔 Alerte CAC 40 : {f['msg'][:90]}", text))
-
-    for f in movers:
-        print("  🚀" if not f["down"] else "  💥", f["msg"])
-        print("    ", send_ntfy(f"{'💥' if f['down'] else '🚀'} Gros mouvement : {f['name']}", f["msg"],
-                                down=f["down"], priority=4))
-        print("    ", send_mail(f"Gros mouvement CAC 40 : {f['msg'][:90]}", f["msg"]))
-
-    if force_recap or recap_due(now, state):
-        recap = build_recap(quotes, config, state, now, force=force_recap)
-        if recap:
-            print("  📊 Récap de clôture :")
-            print("    " + recap.replace("\n", "\n    "))
-            print("    ", send_ntfy(f"📊 Clôture du {now:%d/%m}", recap, priority=3))
-            print("    ", send_mail(f"📊 Récap CAC 40 – clôture du {now:%d/%m}", recap))
-        else:
-            print("  Pas de séance aujourd'hui : pas de récap.")
-        if not force_recap:
-            state["recapDate"] = now.strftime("%Y-%m-%d")
+    do_recap = force_recap or recap_due(now, state)
+    for u in users:
+        topic, to, who = u["ntfy"], u["email"], u["nom"]
+        fired = fired_by[who]
+        print(f"  [{who}] {len(u['config'].get('alerts') or [])} alerte(s) surveillée(s), {len(fired)} déclenchée(s).")
+        for f in fired:
+            text = f["msg"] + (f"\nNote : {f['note']}" if f["note"] else "")
+            print("    🔔", f["msg"])
+            print("      ", send_ntfy(f"🔔 {f['name']}", text, down=f["down"], priority=5 if f["down"] else 4, topic=topic))
+            print("      ", send_mail(f"🔔 Alerte CAC 40 : {f['msg'][:90]}", text, to=to))
+        for f in movers:
+            print("    🚀" if not f["down"] else "    💥", f["msg"])
+            print("      ", send_ntfy(f"{'💥' if f['down'] else '🚀'} Gros mouvement : {f['name']}", f["msg"],
+                                      down=f["down"], priority=4, topic=topic))
+            print("      ", send_mail(f"Gros mouvement CAC 40 : {f['msg'][:90]}", f["msg"], to=to))
+        if do_recap:
+            recap = build_recap(quotes, u["config"], state, now, force=force_recap)
+            if recap:
+                print(f"    📊 Récap de clôture envoyé à {who}")
+                print("      ", send_ntfy(f"📊 Clôture du {now:%d/%m}", recap, priority=3, topic=topic))
+                print("      ", send_mail(f"📊 Récap CAC 40 – clôture du {now:%d/%m}", recap, to=to))
+            else:
+                print("    Pas de séance aujourd'hui : pas de récap.")
+    if do_recap and not force_recap:
+        state["recapDate"] = now.strftime("%Y-%m-%d")
 
     save(STATE_FILE, state)
     return 0

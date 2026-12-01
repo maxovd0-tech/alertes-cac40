@@ -19,8 +19,13 @@ const byS = Object.fromEntries(STOCKS.map(s=>[s.sym,s]));
 
 // ---------- Données locales ----------
 const KEY = "cac40-mobile-v1";
-let cfg = {portfolio:{}, alerts:[], synced:"", repo:""};
+let cfg = {portfolio:{}, alerts:[], synced:"", repo:"", profile:{mode:"owner", name:"", key:"", email:""}, topic:""};
 try{ cfg = {...cfg, ...JSON.parse(localStorage.getItem(KEY)||"{}")}; }catch(e){}
+const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join("");
+cfg.profile = {mode:"owner", name:"", key:"", email:"", ...(cfg.profile||{})};
+if(!cfg.topic) cfg.topic = "cac40-" + rnd(12);
+if(!cfg.profile.key) cfg.profile.key = rnd(24);
+const guest = () => cfg.profile.mode === "guest" && !!cfg.profile.name;
 const save = ()=>{ try{ localStorage.setItem(KEY, JSON.stringify(cfg)); }catch(e){} };
 
 let Q = {}, S = {alerts:{}, history:[]}, updated = 0, timer = null;
@@ -63,6 +68,33 @@ function secretPayload(){
   for(const [s,p] of Object.entries(cfg.portfolio)) if(+p.pru) portfolio[s] = {pru:+p.pru};
   return JSON.stringify({portfolio, alerts: cfg.alerts.map(({id,sym,name,type,value,repeat,note})=>({id,sym,name,type,value,repeat,note}))});
 }
+async function encrypt(text, pass){
+  const enc = new TextEncoder(), salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:150000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, enc.encode(text)));
+  const all = new Uint8Array(28 + ct.length); all.set(salt); all.set(iv, 16); all.set(ct, 28);
+  let bin = ""; all.forEach(b=>bin += String.fromCharCode(b));
+  return "CAC40v1:" + btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+let encCache = {h:"", txt:""};
+async function prepareEncrypted(){
+  const h = hash(secretPayload()) + cfg.profile.key;
+  if(encCache.h === h) return;
+  const txt = await encrypt(secretPayload(), cfg.profile.key);
+  encCache = {h, txt};
+}
+const guestFile = () => `alertes/${cfg.profile.name}.txt`;
+let guestFileExists = null;
+async function checkGuestFile(){
+  if(!guest() || !repo()) return;
+  try{ const r = await fetch(`https://raw.githubusercontent.com/${repo()}/main/${guestFile()}?t=${Date.now()}`, {cache:"no-store"}); guestFileExists = r.ok; }
+  catch(e){ guestFileExists = null; }
+  renderAlerts();
+}
+const fileUrl = () => guestFileExists
+  ? `https://github.com/${repo()}/edit/main/${guestFile()}`
+  : `https://github.com/${repo()}/new/main?filename=${encodeURIComponent(guestFile())}`;
 const hash = s => { let h = 0; for(const c of s) h = (h*31 + c.charCodeAt(0))|0; return String(h); };
 const needSync = () => hash(secretPayload()) !== cfg.synced && (cfg.alerts.length > 0 || cfg.synced !== "");
 
@@ -161,7 +193,21 @@ const TXT = {
 function renderAlerts(){
   const sync = needSync();
   $("#syncCard").hidden = !sync;
-  $("#lnkSecret").href = secretsUrl();
+  $("#btnCopyCfg").disabled = cfg.profile.mode === "guest" && !cfg.profile.name;
+  if(cfg.profile.mode === "guest" && !cfg.profile.name){
+    $("#syncHow").textContent = "Indique d'abord ton prénom dans Réglages → Mon profil.";
+  } else if(guest()){
+    if(sync) prepareEncrypted();
+    $("#lnkSecret").href = fileUrl();
+    $("#lnkSecret").textContent = guestFileExists ? "2. Ouvrir mon fichier" : "2. Créer mon fichier";
+    $("#syncHow").innerHTML = guestFileExists
+      ? `→ fichier <b>${esc(guestFile())}</b> : efface tout le texte, colle, puis <i>Commit changes</i> (deux fois)`
+      : `→ le nom <b>${esc(guestFile())}</b> est déjà rempli : colle le texte, puis <i>Commit changes</i> (deux fois)`;
+  } else {
+    $("#lnkSecret").href = secretsUrl();
+    $("#lnkSecret").textContent = "2. Ouvrir GitHub";
+    $("#syncHow").innerHTML = "→ secret <b>ALERTES</b> → ✎ → colle → <i>Update secret</i> (la 1re fois : <i>New repository secret</i>)";
+  }
   $("#alEmpty").hidden = cfg.alerts.length > 0;
   $("#alertList").className = "list al";
   $("#alertList").innerHTML = cfg.alerts.map(a=>{
@@ -186,7 +232,7 @@ function renderSettings(){
   $("#ghInfo").innerHTML = repo()
     ? `Dépôt : <b>${esc(repo())}</b> · <a href="${esc(actionsUrl())}" target="_blank" rel="noopener">voir les vérifications</a> · <a href="${esc(secretsUrl())}" target="_blank" rel="noopener">secrets</a>`
     : "Ouvre cette page depuis ton adresse GitHub Pages, ou indique ton dépôt ci-dessous.";
-  $("#checkInfo").textContent = S.checked ? `Dernière vérification des alertes : ${when(S.checked*1000)} · ${S.count ?? 0} alerte(s) dans GitHub.` : "";
+  $("#checkInfo").textContent = S.checked ? `Dernière vérification des alertes : ${when(S.checked*1000)} · ${(S.counts?.[guest() ? cfg.profile.name : "proprietaire"] ?? (guest() ? 0 : S.count)) ?? 0} alerte(s) de toi dans GitHub.` : "";
 }
 
 // ---------- Onglets ----------
@@ -247,19 +293,46 @@ $("#btnNewAlert").onclick = ()=>openAlert(Object.keys(cfg.portfolio)[0] || "MC.P
 $("#search").oninput = renderMarket; $("#sortBy").onchange = renderMarket;
 
 // ---------- Synchronisation avec GitHub ----------
-$("#btnCopyCfg").onclick = ()=>copy(secretPayload(), "Alertes copiées ✓ Colle-les dans le secret ALERTES.");
-$("#btnSynced").onclick = ()=>{ cfg.synced = hash(secretPayload()); save(); render(); toast("Parfait !", "GitHub surveillera tes alertes dès la prochaine vérification."); };
+$("#btnCopyCfg").onclick = async ()=>{
+  if(!guest()) return copy(secretPayload(), "Alertes copiées ✓ Colle-les dans le secret ALERTES.");
+  const h = hash(secretPayload()) + cfg.profile.key;
+  if(encCache.h !== h) await prepareEncrypted();
+  copy(encCache.txt, "Alertes chiffrées copiées ✓ Colle-les dans ton fichier sur GitHub.");
+};
+$("#btnSynced").onclick = ()=>{ cfg.synced = hash(secretPayload()); save(); render(); toast("Parfait !", "GitHub surveillera tes alertes dès la prochaine vérification."); setTimeout(checkGuestFile, 4000); };
 
 // ---------- Réglages ----------
-const topic = "cac40-" + Array.from(crypto.getRandomValues(new Uint8Array(9)), b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join("");
-$("#topicSuggest").textContent = topic;
-$("#btnCopyTopic").onclick = ()=>copy(topic, "Nom copié ✓");
+$("#topicSuggest").textContent = cfg.topic;
+$("#btnCopyTopic").onclick = ()=>copy(cfg.topic, "Nom copié ✓");
+$("#gTopic").textContent = cfg.topic;
+$("#btnCopyGTopic").onclick = ()=>copy(cfg.topic, "Nom copié ✓ Colle-le dans l'appli ntfy.");
+
+// ---------- Profil (propriétaire / invité) ----------
+function renderProfile(){
+  const g = cfg.profile.mode === "guest";
+  $("#modeOwner").checked = !g; $("#modeGuest").checked = g;
+  $("#guestBox").hidden = !g;
+  $("#topicSuggest").closest(".card").hidden = g;
+  $("#gName").value = cfg.profile.name; $("#gEmail").value = cfg.profile.email;
+}
+document.querySelectorAll("input[name=mode]").forEach(r=>r.onchange = ()=>{
+  cfg.profile.mode = r.value; cfg.synced = ""; save(); renderProfile(); render(); checkGuestFile();
+});
+$("#gName").onchange = e=>{
+  cfg.profile.name = e.target.value.toLowerCase().normalize("NFD").replace(/[^a-z0-9-]/g,"").slice(0,20);
+  e.target.value = cfg.profile.name; cfg.synced = ""; save(); render(); checkGuestFile();
+};
+$("#gEmail").onchange = e=>{ cfg.profile.email = e.target.value.trim(); save(); };
+$("#btnFiche").onclick = ()=>{
+  if(!cfg.profile.name) return toast("Prénom manquant", "Indique d'abord ton prénom.");
+  copy(JSON.stringify({nom:cfg.profile.name, cle:cfg.profile.key, ntfy:cfg.topic, email:cfg.profile.email}), "Fiche copiée ✓ Envoie-la au propriétaire du dépôt.");
+};
 $("#ghRepo").onchange = e=>{ cfg.repo = e.target.value.trim().replace(/^https?:\/\/github\.com\//,"").replace(/\/$/,""); save(); render(); };
-$("#btnExport").onclick = ()=>copy(JSON.stringify({portfolio:cfg.portfolio, alerts:cfg.alerts}), "Sauvegarde copiée ✓");
+$("#btnExport").onclick = ()=>copy(JSON.stringify({portfolio:cfg.portfolio, alerts:cfg.alerts, profile:cfg.profile, topic:cfg.topic}), "Sauvegarde copiée ✓");
 $("#btnImport").onclick = ()=>{
   const box = $("#ioBox");
   if(box.hidden || !box.value.trim()){ box.hidden = false; box.value = ""; box.focus(); return; }
-  try{ const d = JSON.parse(box.value); cfg.portfolio = d.portfolio||{}; cfg.alerts = d.alerts||[]; save(); render(); box.hidden = true; toast("Sauvegarde restaurée ✓"); }
+  try{ const d = JSON.parse(box.value); cfg.portfolio = d.portfolio||{}; cfg.alerts = d.alerts||[]; if(d.profile) cfg.profile = {...cfg.profile, ...d.profile}; if(d.topic) cfg.topic = d.topic; cfg.synced = ""; save(); renderProfile(); render(); box.hidden = true; toast("Sauvegarde restaurée ✓"); }
   catch(err){ toast("Erreur", "Ce texte n'est pas une sauvegarde valide."); }
 };
 
@@ -280,5 +353,5 @@ const start = ()=>{ clearInterval(timer); timer = setInterval(load, 3*60*1000); 
 document.addEventListener("visibilitychange", ()=>{ if(document.hidden) clearInterval(timer); else { load(); start(); } });
 const first = location.hash.slice(1);
 tab(["market","portfolio","alerts","settings"].includes(first) ? first : "market");
-render(); load(); start();
+save(); renderProfile(); render(); load(); start(); checkGuestFile();
 }
