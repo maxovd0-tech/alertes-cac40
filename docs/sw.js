@@ -1,5 +1,5 @@
 /* Service worker : rend l'appli installable et utilisable hors connexion. */
-const VERSION = "cac40-v2";
+const VERSION = "cac40-v3";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.json", "icons/icon-192.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

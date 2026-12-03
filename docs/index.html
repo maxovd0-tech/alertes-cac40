@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Alertes CAC 40</title>
 <meta name="theme-color" content="#1d2bd8">
-<meta name="description" content="Cours du CAC 40, mon portefeuille et mes alertes de prix.">
+<meta name="description" content="Cours du CAC 40 et des marchés, mon portefeuille, mes alertes, actualités et agenda.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -20,11 +20,11 @@
 <body>
 
 <header class="top">
-  <div class="idxrow">
+  <button class="idxrow" id="idxBtn" aria-label="Voir le graphique du CAC 40">
     <h1>CAC 40</h1>
     <span id="idxPrice" class="idxp">—</span>
     <span id="idxChg" class="chg">—</span>
-  </div>
+  </button>
   <div class="sub">
     <span id="marketState" class="pill">…</span>
     <span id="lastCheck" class="muted">Chargement…</span>
@@ -36,22 +36,43 @@
 <main>
   <!-- ===== Marché ===== -->
   <section class="view" id="v-market">
+    <div class="chips" id="groups" role="tablist" aria-label="Catégories"></div>
     <div class="tools">
-      <input id="search" type="search" placeholder="Rechercher une action…" autocomplete="off">
+      <input id="search" type="search" placeholder="Rechercher dans toutes les valeurs…" autocomplete="off">
       <select id="sortBy" aria-label="Trier">
         <option value="name">A → Z</option>
         <option value="chgDesc">Hausses</option>
         <option value="chgAsc">Baisses</option>
       </select>
     </div>
-    <ul id="marketList" class="list"></ul>
+    <ul id="marketList" class="list mk"></ul>
+    <p class="muted small center">Touche le nom d'une valeur pour voir son graphique.</p>
   </section>
 
-  <!-- ===== Mes actions ===== -->
+  <!-- ===== Portefeuille ===== -->
   <section class="view" id="v-portfolio" hidden>
     <div class="card total" id="pfTotal" hidden></div>
-    <ul id="pfList" class="list"></ul>
+    <div class="card" id="pfChartCard" hidden>
+      <div class="cardh"><h2>Évolution</h2>
+        <div class="seg" id="pfRange"><button data-r="1M">1M</button><button data-r="3M">3M</button><button data-r="1A" class="on">1A</button></div>
+      </div>
+      <div class="fig short" id="pfFig"><svg></svg><div class="tip" hidden></div></div>
+      <p class="legend"><span class="lv"></span>Valeur de mes actions <span class="li"></span>Montant investi</p>
+      <p class="muted small" id="pfChartNote"></p>
+    </div>
+    <div class="card" id="divCard" hidden>
+      <h2>Dividendes</h2>
+      <div id="divBox"></div>
+    </div>
+    <ul id="pfList" class="list pf"></ul>
     <p id="pfEmpty" class="empty">Aucune action enregistrée.<br>Dans l'onglet <b>Marché</b>, touche ☆ pour en ajouter une.</p>
+  </section>
+
+  <!-- ===== Infos ===== -->
+  <section class="view" id="v-infos" hidden>
+    <div class="seg wide" id="infoSeg"><button data-s="news" class="on">Actualités</button><button data-s="agenda">Agenda</button></div>
+    <div id="newsBox"></div>
+    <div id="agendaBox" hidden></div>
   </section>
 
   <!-- ===== Alertes ===== -->
@@ -62,13 +83,13 @@
       <ol>
         <li><button class="btn" id="btnCopyCfg">1. Copier mes alertes</button></li>
         <li><a class="btn ghost" id="lnkSecret" target="_blank" rel="noopener">2. Ouvrir GitHub</a>
-          <small id="syncHow">→ secret <b>ALERTES</b> → ✎ → colle → <i>Update secret</i></small></li>
+          <small id="syncHow"></small></li>
         <li><button class="btn ghost" id="btnSynced">3. C'est fait ✓</button></li>
       </ol>
     </div>
     <button class="btn wide" id="btnNewAlert">+ Nouvelle alerte</button>
-    <ul id="alertList" class="list"></ul>
-    <p id="alEmpty" class="empty">Aucune alerte.<br>Touche 🔔 à côté d'une action pour en créer une.</p>
+    <ul id="alertList" class="list al"></ul>
+    <p id="alEmpty" class="empty">Aucune alerte.<br>Touche 🔔 à côté d'une valeur pour en créer une.</p>
   </section>
 
   <!-- ===== Réglages ===== -->
@@ -96,7 +117,7 @@
       <p id="installHelp"></p>
       <button class="btn" id="btnInstall" hidden>Installer l'application</button>
     </div>
-    <div class="card">
+    <div class="card" id="ntfyCard">
       <h2>Notifications</h2>
       <p>Les alertes arrivent par l'appli gratuite <b>ntfy</b> (App Store / Play Store). Abonne-toi dedans au nom secret enregistré dans GitHub (<code>NTFY_TOPIC</code>).</p>
       <p class="muted small">Pas encore de nom ? En voici un, difficile à deviner :</p>
@@ -119,34 +140,68 @@
       </div>
       <textarea id="ioBox" rows="4" hidden placeholder="Colle ici ta sauvegarde puis touche « Restaurer »"></textarea>
     </div>
-    <p class="muted small center">Cours Yahoo Finance, mis à jour toutes les 15 min pendant la séance (différé d'environ 15 min).<br>Outil personnel, pas un conseil en investissement.</p>
+    <p class="muted small center">Cours Yahoo Finance (différé d'environ 15 min), actualités Google Actualités.<br>Outil personnel, pas un conseil en investissement.</p>
   </section>
 </main>
 
 <nav class="tabs" aria-label="Navigation">
   <button data-tab="market" class="on"><span>📈</span>Marché</button>
-  <button data-tab="portfolio"><span>★</span>Mes actions</button>
+  <button data-tab="portfolio"><span>★</span>Portefeuille</button>
+  <button data-tab="infos"><span>📰</span>Infos</button>
   <button data-tab="alerts"><span>🔔</span>Alertes<i id="syncDot" hidden></i></button>
   <button data-tab="settings"><span>⚙</span>Réglages</button>
 </nav>
+
+<!-- Fiche détaillée d'une valeur -->
+<dialog id="dlgDetail" class="sheet">
+  <div class="sheet-h">
+    <button class="ib" data-close aria-label="Fermer">←</button>
+    <div class="nm"><span id="dName"></span><small id="dSym"></small></div>
+  </div>
+  <div class="dprice"><b id="dPrice"></b> <span id="dChg" class="chg"></span></div>
+  <div class="seg" id="dRange">
+    <button data-r="1J" class="on">1J</button><button data-r="1S">1S</button><button data-r="1M">1M</button><button data-r="3M">3M</button><button data-r="1A">1A</button>
+  </div>
+  <p class="perfline" id="dPerf"></p>
+  <div class="fig" id="dFig"><svg></svg><div class="tip" hidden></div></div>
+  <div class="row dact">
+    <button class="btn ghost" id="dPf">☆ Mes actions</button>
+    <button class="btn" id="dAl">🔔 Créer une alerte</button>
+  </div>
+  <div class="stats" id="dStats"></div>
+  <div id="dEvents"></div>
+  <div id="dNews"></div>
+</dialog>
 
 <!-- Alerte -->
 <dialog id="dlgAlert">
   <form id="formAlert">
     <h3>Nouvelle alerte</h3>
-    <label>Action <select id="faSymbol"></select></label>
+    <label>Valeur <select id="faSymbol"></select></label>
     <p class="muted small" id="faCurrent"></p>
     <label>Me prévenir quand…
       <select id="faType">
-        <option value="above">le cours dépasse (€)</option>
-        <option value="below">le cours passe sous (€)</option>
-        <option value="dayUp">la hausse du jour dépasse (%)</option>
-        <option value="dayDown">la baisse du jour dépasse (%)</option>
-        <option value="gainPct">ma plus-value dépasse (% vs PRU)</option>
-        <option value="lossPct">ma moins-value dépasse (% vs PRU)</option>
+        <optgroup label="Prix">
+          <option value="above">le cours dépasse</option>
+          <option value="below">le cours passe sous</option>
+        </optgroup>
+        <optgroup label="Variation">
+          <option value="dayUp">la hausse du jour dépasse (%)</option>
+          <option value="dayDown">la baisse du jour dépasse (%)</option>
+          <option value="weekUp">la hausse sur 5 jours dépasse (%)</option>
+          <option value="weekDown">la baisse sur 5 jours dépasse (%)</option>
+        </optgroup>
+        <optgroup label="Records">
+          <option value="yearHigh">elle atteint un plus haut sur 1 an</option>
+          <option value="yearLow">elle tombe à un plus bas sur 1 an</option>
+        </optgroup>
+        <optgroup label="Mon portefeuille">
+          <option value="gainPct">ma plus-value dépasse (% vs PRU)</option>
+          <option value="lossPct">ma moins-value dépasse (% vs PRU)</option>
+        </optgroup>
       </select>
     </label>
-    <label>Seuil <input id="faValue" type="number" step="0.01" min="0" inputmode="decimal" required></label>
+    <label id="faValueWrap"><span id="faUnit">Seuil</span> <input id="faValue" type="number" step="0.01" min="0" inputmode="decimal"></label>
     <label class="chk"><input type="checkbox" id="faRepeat"> Me prévenir à chaque fois (sinon une seule fois)</label>
     <label>Note (facultatif) <input id="faNote" type="text" maxlength="80" placeholder="ex : vendre la moitié"></label>
     <div class="row end">
@@ -160,9 +215,10 @@
 <dialog id="dlgPf">
   <form id="formPf">
     <h3 id="fpTitle">Ajouter</h3>
-    <label>Nombre d'actions <input id="fpQty" type="number" step="1" min="0" inputmode="numeric"></label>
-    <label>Prix de revient unitaire (€) <input id="fpPru" type="number" step="0.01" min="0" inputmode="decimal"></label>
-    <p class="muted small">Facultatif : tu peux juste suivre l'action.</p>
+    <label>Nombre d'actions <input id="fpQty" type="number" step="any" min="0" inputmode="decimal"></label>
+    <label>Prix de revient unitaire <input id="fpPru" type="number" step="0.01" min="0" inputmode="decimal"></label>
+    <label>Date d'achat <input id="fpDate" type="date"></label>
+    <p class="muted small">Tout est facultatif. La date d'achat sert à la courbe de ton portefeuille et au calcul des dividendes reçus.</p>
     <div class="row end">
       <button type="button" class="btn danger" id="fpRemove" hidden>Retirer</button>
       <button type="button" class="btn ghost" data-close>Annuler</button>

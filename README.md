@@ -1,5 +1,7 @@
 # 📈 Alertes CAC 40 — l'appli sur ton téléphone
 
+> **Dans l'appli** : 154 valeurs (CAC 40, SBF 120, grandes actions mondiales, ETF, or, pétrole, crypto, indices), graphiques 1 jour → 1 an, portefeuille avec courbe et dividendes, actualités, agenda des résultats et dividendes, alertes (prix, variation du jour ou sur 5 jours, plus haut/bas sur 1 an, plus/moins-value).
+
 Une petite application à installer sur ton téléphone (iPhone ou Android) qui :
 
 - affiche les **40 valeurs du CAC 40** et l'indice ;
@@ -79,12 +81,9 @@ Ce fichier doit être rangé dans un dossier spécial, `.github/workflows`, qu'o
 
 1. Dans ton dépôt, clique sur **Settings** (⚙, en haut).
 2. Dans le menu de gauche, clique sur **Pages**.
-3. Sous **Build and deployment**, pour **Source**, choisis **Deploy from a branch**.
-4. Pour **Branch**, choisis **main**, puis le dossier **/docs**, et clique sur **Save**.
-5. Attends 1 à 2 minutes et recharge la page : l'adresse de ton appli s'affiche en haut :
+3. Sous **Build and deployment**, pour **Source**, choisis **GitHub Actions**.
+4. C'est tout : l'appli sera publiée à chaque vérification (étape 6), à l'adresse
    **`https://TONPSEUDO.github.io/alertes-cac40/`**
-
-Note cette adresse, c'est celle de ton appli.
 
 ---
 
@@ -126,6 +125,25 @@ Crée trois secrets de plus, de la même façon :
 > En cas de croix rouge ❌ : clique dessus, puis sur **verifier**, pour lire le message d'erreur (voir le **Dépannage** plus bas).
 
 À partir de maintenant, GitHub lance la vérification **tout seul toutes les 15 minutes pendant la séance**. Tu n'as plus rien à faire.
+
+---
+
+## Étape 6 bis — Vérifications régulières garanties (cron-job.org) ⏱
+
+GitHub lance parfois les vérifications automatiques avec beaucoup de retard, voire jamais sur un compte récent. La solution fiable est de faire appuyer sur « Run workflow » par le service gratuit **cron-job.org**.
+
+1. **Créer une clé GitHub** : va sur https://github.com/settings/personal-access-tokens/new. Nom `cron CAC40`, expiration 1 an. **Only select repositories** → `alertes-cac40`. Clique sur **Add permissions** → **Actions** → **Read and write**. Puis **Generate token**, et copie la clé `github_pat_…` avec le bouton 📋.
+2. **Sur https://cron-job.org** (compte gratuit, fuseau Europe/Paris), clique sur **Create cronjob** et remplis :
+   - **URL** : `https://api.github.com/repos/TONPSEUDO/alertes-cac40/actions/workflows/alertes.yml/dispatches`
+   - **Calendrier** → Personnalisé : `*/10 9-21 * * 1-5` (toutes les 10 min, de 9h à 21h50, en semaine, pour suivre aussi les actions américaines)
+   - **Avancé** → méthode **POST**, avec ces en-têtes :
+     - `Authorization: Bearer github_pat_…`
+     - `Accept: application/vnd.github+json`
+     - `Content-Type: application/json`
+   - **Corps de la demande** : `{"ref":"main","inputs":{"test":"false"}}`
+3. Clique sur **Test de fonctionnement**. La réponse doit être **204**. Clique ensuite sur **Créer**.
+
+> La clé expire au bout d'un an : régénère-la (Regenerate token) et recolle-la dans cron-job.org.
 
 ---
 
@@ -242,7 +260,9 @@ Chaque personne a besoin de **sa propre copie**, parce que les alertes et les no
 
 **E-mail de GitHub « scheduled workflow disabled ».** GitHub peut mettre en pause les tâches automatiques d'un dépôt resté longtemps sans activité. Va dans **Actions** → **Alertes CAC 40** → **Enable workflow**.
 
-**Le CAC 40 change de composition** (la prochaine révision est le 10 décembre 2026). Il faut mettre à jour la liste des valeurs dans `scripts/check.py` et `docs/app.js` (clique sur le fichier → crayon ✎ → modifie → Commit).
+**Ajouter ou retirer une valeur** : modifie `docs/valeurs.json` (clique dessus → crayon ✎). Chaque ligne est `["SYMBOLE Yahoo Finance", "Nom affiché"]`. Le symbole se trouve sur finance.yahoo.com (ex. `MC.PA` pour LVMH).
+
+**Le CAC 40 change de composition** (la prochaine révision est le 10 décembre 2026). Il suffit de mettre à jour le groupe « CAC 40 » dans `docs/valeurs.json`.
 
 ---
 

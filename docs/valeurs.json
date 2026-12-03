@@ -1,0 +1,657 @@
+{
+ "_aide": "Liste des valeurs suivies. Pour en ajouter une : [\"SYMBOLE Yahoo Finance\", \"Nom affiché\"] dans le bon groupe.",
+ "groupes": [
+  {
+   "id": "cac40",
+   "nom": "CAC 40",
+   "valeurs": [
+    [
+     "AC.PA",
+     "Accor"
+    ],
+    [
+     "AI.PA",
+     "Air Liquide"
+    ],
+    [
+     "AIR.PA",
+     "Airbus"
+    ],
+    [
+     "MT.AS",
+     "ArcelorMittal"
+    ],
+    [
+     "CS.PA",
+     "AXA"
+    ],
+    [
+     "BNP.PA",
+     "BNP Paribas"
+    ],
+    [
+     "EN.PA",
+     "Bouygues"
+    ],
+    [
+     "BVI.PA",
+     "Bureau Veritas"
+    ],
+    [
+     "CAP.PA",
+     "Capgemini"
+    ],
+    [
+     "CA.PA",
+     "Carrefour"
+    ],
+    [
+     "ACA.PA",
+     "Crédit Agricole"
+    ],
+    [
+     "BN.PA",
+     "Danone"
+    ],
+    [
+     "DSY.PA",
+     "Dassault Systèmes"
+    ],
+    [
+     "FGR.PA",
+     "Eiffage"
+    ],
+    [
+     "ENGI.PA",
+     "Engie"
+    ],
+    [
+     "EL.PA",
+     "EssilorLuxottica"
+    ],
+    [
+     "ERF.PA",
+     "Eurofins Scientific"
+    ],
+    [
+     "ENX.PA",
+     "Euronext"
+    ],
+    [
+     "RMS.PA",
+     "Hermès"
+    ],
+    [
+     "KER.PA",
+     "Kering"
+    ],
+    [
+     "LR.PA",
+     "Legrand"
+    ],
+    [
+     "OR.PA",
+     "L'Oréal"
+    ],
+    [
+     "MC.PA",
+     "LVMH"
+    ],
+    [
+     "ML.PA",
+     "Michelin"
+    ],
+    [
+     "ORA.PA",
+     "Orange"
+    ],
+    [
+     "RI.PA",
+     "Pernod Ricard"
+    ],
+    [
+     "PUB.PA",
+     "Publicis"
+    ],
+    [
+     "RNO.PA",
+     "Renault"
+    ],
+    [
+     "SAF.PA",
+     "Safran"
+    ],
+    [
+     "SGO.PA",
+     "Saint-Gobain"
+    ],
+    [
+     "SAN.PA",
+     "Sanofi"
+    ],
+    [
+     "SU.PA",
+     "Schneider Electric"
+    ],
+    [
+     "GLE.PA",
+     "Société Générale"
+    ],
+    [
+     "STLAP.PA",
+     "Stellantis"
+    ],
+    [
+     "STMPA.PA",
+     "STMicroelectronics"
+    ],
+    [
+     "HO.PA",
+     "Thales"
+    ],
+    [
+     "TTE.PA",
+     "TotalEnergies"
+    ],
+    [
+     "URW.PA",
+     "Unibail-Rodamco-Westfield"
+    ],
+    [
+     "VIE.PA",
+     "Veolia"
+    ],
+    [
+     "DG.PA",
+     "Vinci"
+    ]
+   ]
+  },
+  {
+   "id": "sbf",
+   "nom": "SBF 120",
+   "valeurs": [
+    [
+     "ABVX.PA",
+     "Abivax"
+    ],
+    [
+     "ADP.PA",
+     "Aéroports de Paris"
+    ],
+    [
+     "AF.PA",
+     "Air France-KLM"
+    ],
+    [
+     "ALO.PA",
+     "Alstom"
+    ],
+    [
+     "ATE.PA",
+     "Alten"
+    ],
+    [
+     "AMUN.PA",
+     "Amundi"
+    ],
+    [
+     "APAM.AS",
+     "Aperam"
+    ],
+    [
+     "ARG.PA",
+     "Argan"
+    ],
+    [
+     "AKE.PA",
+     "Arkema"
+    ],
+    [
+     "ATO.PA",
+     "Atos"
+    ],
+    [
+     "AYV.PA",
+     "Ayvens"
+    ],
+    [
+     "BB.PA",
+     "BIC"
+    ],
+    [
+     "BIM.PA",
+     "bioMérieux"
+    ],
+    [
+     "BOL.PA",
+     "Bolloré"
+    ],
+    [
+     "CARM.PA",
+     "Carmila"
+    ],
+    [
+     "CLARI.PA",
+     "Clariane"
+    ],
+    [
+     "COFA.PA",
+     "Coface"
+    ],
+    [
+     "COV.PA",
+     "Covivio"
+    ],
+    [
+     "AM.PA",
+     "Dassault Aviation"
+    ],
+    [
+     "DBV.PA",
+     "DBV Technologies"
+    ],
+    [
+     "DBG.PA",
+     "Derichebourg"
+    ],
+    [
+     "EDEN.PA",
+     "Edenred"
+    ],
+    [
+     "ELIS.PA",
+     "Elis"
+    ],
+    [
+     "EMEIS.PA",
+     "Emeis"
+    ],
+    [
+     "ERA.PA",
+     "Eramet"
+    ],
+    [
+     "RF.PA",
+     "Eurazeo"
+    ],
+    [
+     "ETL.PA",
+     "Eutelsat"
+    ],
+    [
+     "EXA.PA",
+     "Exail Technologies"
+    ],
+    [
+     "EXENS.PA",
+     "Exosens"
+    ],
+    [
+     "FDJU.PA",
+     "FDJ United"
+    ],
+    [
+     "FRVIA.PA",
+     "Forvia"
+    ],
+    [
+     "GTT.PA",
+     "GTT"
+    ],
+    [
+     "GFC.PA",
+     "Gecina"
+    ],
+    [
+     "GNFT.PA",
+     "Genfit"
+    ],
+    [
+     "GET.PA",
+     "Getlink"
+    ],
+    [
+     "ICAD.PA",
+     "Icade"
+    ],
+    [
+     "IDL.PA",
+     "ID Logistics"
+    ],
+    [
+     "NK.PA",
+     "Imerys"
+    ],
+    [
+     "ITP.PA",
+     "Interparfums"
+    ],
+    [
+     "IVA.PA",
+     "Inventiva"
+    ],
+    [
+     "IPN.PA",
+     "Ipsen"
+    ],
+    [
+     "IPS.PA",
+     "Ipsos"
+    ],
+    [
+     "DEC.PA",
+     "JCDecaux"
+    ],
+    [
+     "LI.PA",
+     "Klépierre"
+    ],
+    [
+     "FII.PA",
+     "Lisi"
+    ],
+    [
+     "MMT.PA",
+     "M6"
+    ],
+    [
+     "MAU.PA",
+     "Maurel & Prom"
+    ],
+    [
+     "MEDCL.PA",
+     "Medincell"
+    ],
+    [
+     "MERY.PA",
+     "Mercialys"
+    ],
+    [
+     "MRN.PA",
+     "Mersen"
+    ],
+    [
+     "NANO.PA",
+     "Nanobiotix"
+    ],
+    [
+     "NEX.PA",
+     "Nexans"
+    ],
+    [
+     "OPM.PA",
+     "OPmobility"
+    ],
+    [
+     "PLX.PA",
+     "Pluxee"
+    ],
+    [
+     "RCO.PA",
+     "Rémy Cointreau"
+    ],
+    [
+     "RXL.PA",
+     "Rexel"
+    ],
+    [
+     "RUI.PA",
+     "Rubis"
+    ],
+    [
+     "DIM.PA",
+     "Sartorius Stedim"
+    ],
+    [
+     "SCR.PA",
+     "SCOR"
+    ],
+    [
+     "SK.PA",
+     "SEB"
+    ],
+    [
+     "SESG.PA",
+     "SES"
+    ],
+    [
+     "SW.PA",
+     "Sodexo"
+    ],
+    [
+     "SOI.PA",
+     "Soitec"
+    ],
+    [
+     "SOLB.PA",
+     "Solvay"
+    ],
+    [
+     "SOP.PA",
+     "Sopra Steria"
+    ],
+    [
+     "SPIE.PA",
+     "Spie"
+    ],
+    [
+     "TE.PA",
+     "Technip Energies"
+    ],
+    [
+     "TEP.PA",
+     "Teleperformance"
+    ],
+    [
+     "TFI.PA",
+     "TF1"
+    ],
+    [
+     "TRI.PA",
+     "Trigano"
+    ],
+    [
+     "UBI.PA",
+     "Ubisoft"
+    ],
+    [
+     "FR.PA",
+     "Valeo"
+    ],
+    [
+     "VK.PA",
+     "Vallourec"
+    ],
+    [
+     "VLA.PA",
+     "Valneva"
+    ],
+    [
+     "VRLA.PA",
+     "Verallia"
+    ],
+    [
+     "VCT.PA",
+     "Vicat"
+    ],
+    [
+     "VIRP.PA",
+     "Virbac"
+    ],
+    [
+     "VIRI.PA",
+     "Viridien"
+    ],
+    [
+     "VIV.PA",
+     "Vivendi"
+    ],
+    [
+     "VU.PA",
+     "VusionGroup"
+    ],
+    [
+     "MF.PA",
+     "Wendel"
+    ],
+    [
+     "WLN.PA",
+     "Worldline"
+    ]
+   ]
+  },
+  {
+   "id": "monde",
+   "nom": "Monde",
+   "valeurs": [
+    [
+     "AAPL",
+     "Apple"
+    ],
+    [
+     "MSFT",
+     "Microsoft"
+    ],
+    [
+     "NVDA",
+     "Nvidia"
+    ],
+    [
+     "AMZN",
+     "Amazon"
+    ],
+    [
+     "GOOGL",
+     "Alphabet (Google)"
+    ],
+    [
+     "META",
+     "Meta (Facebook)"
+    ],
+    [
+     "TSLA",
+     "Tesla"
+    ],
+    [
+     "ASML.AS",
+     "ASML"
+    ],
+    [
+     "SAP.DE",
+     "SAP"
+    ],
+    [
+     "NOVO-B.CO",
+     "Novo Nordisk"
+    ],
+    [
+     "NESN.SW",
+     "Nestlé"
+    ]
+   ]
+  },
+  {
+   "id": "etf",
+   "nom": "ETF",
+   "valeurs": [
+    [
+     "CW8.PA",
+     "Amundi MSCI World"
+    ],
+    [
+     "WPEA.PA",
+     "iShares MSCI World (PEA)"
+    ],
+    [
+     "PE500.PA",
+     "Amundi PEA S&P 500"
+    ],
+    [
+     "ESE.PA",
+     "BNP Easy S&P 500"
+    ],
+    [
+     "PANX.PA",
+     "Amundi PEA Nasdaq-100"
+    ],
+    [
+     "PAEEM.PA",
+     "Amundi PEA Émergents"
+    ],
+    [
+     "C40.PA",
+     "Amundi CAC 40"
+    ]
+   ]
+  },
+  {
+   "id": "matieres",
+   "nom": "Or, pétrole, crypto",
+   "valeurs": [
+    [
+     "GC=F",
+     "Or (once)"
+    ],
+    [
+     "SI=F",
+     "Argent (once)"
+    ],
+    [
+     "BZ=F",
+     "Pétrole Brent (baril)"
+    ],
+    [
+     "BTC-EUR",
+     "Bitcoin"
+    ],
+    [
+     "ETH-EUR",
+     "Ethereum"
+    ],
+    [
+     "EURUSD=X",
+     "Euro / Dollar"
+    ]
+   ]
+  },
+  {
+   "id": "indices",
+   "nom": "Indices",
+   "valeurs": [
+    [
+     "^FCHI",
+     "CAC 40"
+    ],
+    [
+     "^SBF120",
+     "SBF 120"
+    ],
+    [
+     "^STOXX50E",
+     "Euro Stoxx 50"
+    ],
+    [
+     "^GDAXI",
+     "DAX (Allemagne)"
+    ],
+    [
+     "^GSPC",
+     "S&P 500 (USA)"
+    ],
+    [
+     "^IXIC",
+     "Nasdaq (USA)"
+    ],
+    [
+     "^DJI",
+     "Dow Jones (USA)"
+    ],
+    [
+     "^N225",
+     "Nikkei (Japon)"
+    ]
+   ]
+  }
+ ]
+}

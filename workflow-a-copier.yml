@@ -1,15 +1,13 @@
-# Surveillance automatique des alertes CAC 40
+# Surveillance automatique des alertes CAC 40 + publication de l'appli
 # Tourne sur les serveurs de GitHub : ton ordinateur et ton téléphone peuvent rester éteints.
+# Lancé par cron-job.org (toutes les 5 à 15 min) ; les horaires ci-dessous servent de secours.
 name: Alertes CAC 40
 
 on:
   schedule:
-    # Toutes les 15 min, du lundi au vendredi, de 7h à 16h45 UTC
-    # (= couvre la séance de Paris 9h00–17h30 en heure d'hiver comme en heure d'été)
     - cron: "*/15 7-16 * * 1-5"
-    # Rattrapage du récap de clôture si GitHub a pris du retard
     - cron: "10,40 17 * * 1-5"
-  workflow_dispatch:      # bouton « Run workflow » pour lancer à la main
+  workflow_dispatch:
     inputs:
       test:
         description: "Envoyer une notification de test"
@@ -21,7 +19,9 @@ on:
         default: false
 
 permissions:
-  contents: write         # pour enregistrer les cours dans docs/data
+  contents: write     # enregistrer l'état des alertes (docs/data/state.json)
+  pages: write        # publier l'appli
+  id-token: write     # publier l'appli
 
 concurrency:
   group: alertes
@@ -30,7 +30,10 @@ concurrency:
 jobs:
   verifier:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,26 +53,38 @@ jobs:
           MAIL_TO: ${{ secrets.MAIL_TO }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
-          FORCE_RECAP: ${{ github.event_name == 'workflow_dispatch' && inputs.recap && '1' || '0' }}
           AMI1: ${{ secrets.AMI1 }}
           AMI2: ${{ secrets.AMI2 }}
           AMI3: ${{ secrets.AMI3 }}
           AMI4: ${{ secrets.AMI4 }}
           AMI5: ${{ secrets.AMI5 }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+          FORCE_RECAP: ${{ github.event_name == 'workflow_dispatch' && inputs.recap && '1' || '0' }}
           SEUIL_MOUVEMENT: ${{ vars.SEUIL_MOUVEMENT }}
           RECAP: ${{ vars.RECAP }}
         run: python scripts/check.py
 
-      - name: Enregistrer les cours pour la page
+      - name: Enregistrer l'état des alertes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
+          git add docs/data/state.json
           if git diff --cached --quiet; then
-            echo "Rien de nouveau."
+            echo "État inchangé."
           else
-            git commit -q -m "Cours du $(TZ=Europe/Paris date '+%d/%m %H:%M')"
-            git pull -q --rebase && git push -q
+            git commit -q -m "État des alertes $(TZ=Europe/Paris date '+%d/%m %H:%M')"
+            git pull -q --rebase --autostash && git push -q
           fi
+
+      - name: Préparer la publication
+        uses: actions/configure-pages@v5
+
+      - name: Empaqueter l'appli
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Publier l'appli
+        id: deploiement
+        uses: actions/deploy-pages@v4

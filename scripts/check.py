@@ -1,51 +1,55 @@
 #!/usr/bin/env python3
 """
-Vérification des alertes CAC 40 — lancé automatiquement par GitHub Actions toutes les 15 min.
+Vérification des alertes CAC 40 — lancé par GitHub Actions (toutes les 5 à 15 min).
 
-1. Récupère les cours des 40 valeurs + l'indice (Yahoo Finance, gratuit)
-2. Écrit docs/data/quotes.json (lu par la page installée sur le téléphone)
-3. Vérifie TES alertes (lues dans le secret GitHub « ALERTES », donc invisibles du public)
-4. Envoie une notification sur le téléphone (ntfy) et/ou un e-mail quand une alerte se déclenche
+Chaque passage :
+ 1. récupère les cours de toutes les valeurs de docs/valeurs.json (Yahoo Finance, gratuit)
+ 2. met à jour les historiques (1 jour, 5 jours, 1 an + dividendes) pour les graphiques
+ 3. met à jour les actualités (Google Actualités, toutes les heures) et le calendrier (1 fois par jour)
+ 4. vérifie les alertes de chacun et envoie les notifications (ntfy) et e-mails
+ 5. écrit tout dans docs/data/ ; le workflow publie ensuite le dossier docs/ sur GitHub Pages
+    (seul docs/data/state.json est enregistré dans le dépôt, pour ne pas le faire grossir)
 
-Secrets GitHub utilisés (Settings > Secrets and variables > Actions) :
-  ALERTES        tes alertes, copiées depuis la page (bouton « Copier pour GitHub »)
-  NTFY_TOPIC     le nom secret de ton canal ntfy (notifications sur le téléphone)
-  MAIL_USER, MAIL_PASSWORD, MAIL_TO   (facultatif) pour recevoir aussi un e-mail
-  SMTP_HOST, SMTP_PORT                (facultatif) par défaut Gmail : smtp.gmail.com / 465
-Variables GitHub facultatives (Settings > Secrets and variables > Actions > onglet Variables) :
-  SEUIL_MOUVEMENT  % de variation du jour qui déclenche une notif « gros mouvement »
-                   sur n'importe quelle valeur du CAC 40 (défaut 10 ; 0 = désactivé)
-  RECAP            mets 0 pour ne plus recevoir le récap de clôture (activé par défaut)
-Invités (jusqu'à 5) : secrets AMI1 … AMI5, chacun contenant la « fiche » copiée depuis l'appli de l'invité
-  {"nom": "paul", "cle": "...", "ntfy": "...", "email": "..."}
-  Ses alertes sont dans le fichier alertes/<nom>.txt du dépôt, chiffré avec sa clé (illisible sans elle).
-Dépendance : « cryptography » (installée par le workflow) pour déchiffrer les alertes des invités.
+Secrets GitHub (Settings > Secrets and variables > Actions) :
+  ALERTES        tes alertes, copiées depuis l'appli
+  NTFY_TOPIC     ton nom secret ntfy
+  MAIL_USER, MAIL_PASSWORD, MAIL_TO, SMTP_HOST, SMTP_PORT   (facultatif) e-mails
+  AMI1 … AMI5    fiches des invités ; leurs alertes sont chiffrées dans alertes/<nom>.txt
+Variables (onglet Variables, facultatif) :
+  SEUIL_MOUVEMENT  % de variation du jour d'une valeur du CAC 40 qui déclenche « gros mouvement » (défaut 10 ; 0 = off)
+  RECAP            0 pour ne plus recevoir le récap de clôture
+Dépendance : « cryptography » (installée par le workflow) pour les alertes des invités.
 """
-import base64, hashlib, json, os, re, smtplib, ssl, sys, time, urllib.parse, urllib.request
+import base64, hashlib, http.cookiejar, json, os, re, smtplib, ssl, sys, time
+import urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "docs", "data")
-QUOTES_FILE = os.path.join(DATA, "quotes.json")
-STATE_FILE = os.path.join(DATA, "state.json")
-
-INDEX = "^FCHI"
-STOCKS = {
-    "AC.PA": "Accor", "AI.PA": "Air Liquide", "AIR.PA": "Airbus", "MT.AS": "ArcelorMittal", "CS.PA": "AXA",
-    "BNP.PA": "BNP Paribas", "EN.PA": "Bouygues", "BVI.PA": "Bureau Veritas", "CAP.PA": "Capgemini",
-    "CA.PA": "Carrefour", "ACA.PA": "Crédit Agricole", "BN.PA": "Danone", "DSY.PA": "Dassault Systèmes",
-    "FGR.PA": "Eiffage", "ENGI.PA": "Engie", "EL.PA": "EssilorLuxottica", "ERF.PA": "Eurofins Scientific",
-    "ENX.PA": "Euronext", "RMS.PA": "Hermès", "KER.PA": "Kering", "LR.PA": "Legrand", "OR.PA": "L'Oréal",
-    "MC.PA": "LVMH", "ML.PA": "Michelin", "ORA.PA": "Orange", "RI.PA": "Pernod Ricard", "PUB.PA": "Publicis",
-    "RNO.PA": "Renault", "SAF.PA": "Safran", "SGO.PA": "Saint-Gobain", "SAN.PA": "Sanofi",
-    "SU.PA": "Schneider Electric", "GLE.PA": "Société Générale", "STLAP.PA": "Stellantis",
-    "STMPA.PA": "STMicroelectronics", "HO.PA": "Thales", "TTE.PA": "TotalEnergies",
-    "URW.PA": "Unibail-Rodamco-Westfield", "VIE.PA": "Veolia", "DG.PA": "Vinci",
-}
+DOCS = os.path.join(ROOT, "docs")
+DATA = os.path.join(DOCS, "data")
 PARIS = ZoneInfo("Europe/Paris")
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
+NOW = time.time()
+
+# ------------------------------------------------------------------ valeurs suivies
+with open(os.path.join(DOCS, "valeurs.json"), encoding="utf-8") as _f:
+    GROUPES = json.load(_f)["groupes"]
+ALL = {}
+GROUP = {}
+for _g in GROUPES:
+    for _s, _n in _g["valeurs"]:
+        ALL.setdefault(_s, _n)
+        GROUP.setdefault(_s, _g["id"])
+STOCKS = {s: n for g in GROUPES if g["id"] == "cac40" for s, n in g["valeurs"]}   # CAC 40 : récap, gros mouvements
+INDEX = "^FCHI"
+ALL.setdefault(INDEX, "CAC 40")
+EQUITY_GROUPS = {"cac40", "sbf", "monde"}       # valeurs qui ont des résultats / dividendes
+NEWS_GROUPS = {"cac40", "monde"}                # actualités par valeur
 
 
 # ------------------------------------------------------------------ utilitaires
@@ -71,14 +75,280 @@ def fr(v, d=2):
     return f"{v:,.{d}f}".replace(",", " ").replace(".", ",")
 
 
+def money(v, cur="EUR"):
+    sym = {"EUR": "€", "USD": "$", "GBP": "£", "CHF": "CHF", "DKK": "DKK", "JPY": "¥"}.get(cur or "EUR", cur or "")
+    return f"{fr(v)} {sym}".strip()
+
+
+def safe(sym):
+    """Nom de fichier pour une valeur (^FCHI -> _FCHI, GC=F -> GC_F)."""
+    return re.sub(r"[^A-Za-z0-9.-]", "_", sym)
+
+
 def market_window(now):
-    """Vrai pendant la séance de Paris (lun–ven), avec une marge pour la clôture."""
     m = now.hour * 60 + now.minute
     return now.weekday() < 5 and 8 * 60 + 55 <= m <= 17 * 60 + 50
 
 
+def page_url():
+    repo = env("GITHUB_REPOSITORY")
+    if "/" not in repo:
+        return ""
+    owner, name = repo.split("/", 1)
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def http_get(url, timeout=15, opener=None, headers=None):
+    req = urllib.request.Request(url, headers={**UA, **(headers or {})})
+    with (opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)) as r:
+        return r.read()
+
+
+def pmap(fn, items, workers=8):
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(fn, items))
+
+
+# ------------------------------------------------------------------ données déjà publiées (servent de cache)
+def fetch_previous(rel):
+    """Lit un fichier déjà publié sur le site (évite de tout retélécharger chez Yahoo à chaque passage)."""
+    base = page_url()
+    if not base:
+        return load(os.path.join(DATA, rel), None)
+    try:
+        return json.loads(http_get(base + "data/" + rel + f"?t={int(NOW)}", timeout=10))
+    except Exception:
+        return load(os.path.join(DATA, rel), None)
+
+
+# ------------------------------------------------------------------ Yahoo Finance
+def chart(symbol, rng, interval, events=False):
+    q = f"?range={rng}&interval={interval}" + ("&events=div" if events else "")
+    last = None
+    for host in ("query1", "query2"):
+        try:
+            data = json.loads(http_get(f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}{q}"))
+            return data["chart"]["result"][0]
+        except Exception as e:
+            last = e
+            time.sleep(0.8)
+    raise last
+
+
+def series(res, ndigits=4):
+    ts = res.get("timestamp") or []
+    closes = (res.get("indicators", {}).get("quote", [{}])[0].get("close")) or []
+    return [[t, round(c, ndigits)] for t, c in zip(ts, closes) if c is not None]
+
+
+def get_quote(symbol):
+    """Cours du jour (+ série intraday 5 min)."""
+    try:
+        res = chart(symbol, "1d", "5m")
+    except Exception as e:
+        print(f"  ! {symbol} : {str(e)[:80]}")
+        return symbol, None, None
+    meta = res["meta"]
+    j = series(res)
+    price = meta.get("regularMarketPrice") or (j[-1][1] if j else None)
+    prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+    if price is None:
+        return symbol, None, None
+    r = lambda x: round(x, 4) if isinstance(x, (int, float)) else None
+    step = max(1, len(j) // 40)
+    q = {"price": r(price), "prev": r(prev), "chg": r(price - prev) if prev else None,
+         "pct": round((price - prev) / prev * 100, 3) if prev else None,
+         "low": r(meta.get("regularMarketDayLow")), "high": r(meta.get("regularMarketDayHigh")),
+         "t": meta.get("regularMarketTime"), "cur": meta.get("currency") or "EUR",
+         "spark": [round(c, 4) for _, c in j[::step]][-40:]}
+    return symbol, q, j
+
+
+def update_hist(symbol, q, j, prev_h):
+    """Historique pour les graphiques : 1 jour (à chaque passage), 5 jours (toutes les heures), 1 an (1 fois par jour)."""
+    h = dict(prev_h or {})
+    if j:
+        h["j"] = j
+    today = datetime.now(PARIS).date()
+    if not h.get("uw") or NOW - h["uw"] > 55 * 60:
+        try:
+            h["w"] = series(chart(symbol, "5d", "30m"))
+            h["uw"] = int(NOW)
+        except Exception:
+            pass
+    if not h.get("ud") or datetime.fromtimestamp(h["ud"], PARIS).date() != today:
+        try:
+            res = chart(symbol, "1y", "1d", events=True)
+            h["d"] = series(res)
+            divs = (res.get("events") or {}).get("dividends") or {}
+            h["divs"] = sorted([[int(v["date"]), round(v["amount"], 4)] for v in divs.values()])
+            h["ud"] = int(NOW)
+        except Exception:
+            pass
+    # Statistiques (calculées sur les clôtures des jours précédents)
+    d = [p for p in (h.get("d") or []) if datetime.fromtimestamp(p[0], PARIS).date() < today]
+    if d:
+        closes = [c for _, c in d]
+        h["hi52"], h["lo52"] = max(closes), min(closes)
+        price = q["price"] if q else closes[-1]
+        ref = lambda n: closes[-n] if len(closes) >= n else closes[0]
+        h["perf"] = {"w": round((price / ref(5) - 1) * 100, 2), "m": round((price / ref(21) - 1) * 100, 2),
+                     "y": round((price / closes[0] - 1) * 100, 2)}
+    return h
+
+
+# ------------------------------------------------------------------ actualités (Google Actualités, en français)
+def news_for(query, n=6):
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": query, "hl": "fr", "gl": "FR", "ceid": "FR:fr"})
+    try:
+        root = ET.fromstring(http_get(url, timeout=12))
+    except Exception:
+        return None
+    out, seen = [], set()
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        src = (it.findtext("source") or "").strip()
+        if src and title.endswith(" - " + src):
+            title = title[: -len(src) - 3]
+        try:
+            t = int(parsedate_to_datetime(it.findtext("pubDate")).timestamp())
+        except Exception:
+            t = 0
+        if not title or title in seen or NOW - t > 10 * 86400:
+            continue
+        seen.add(title)
+        out.append({"t": t, "titre": title[:200], "source": src[:60], "lien": it.findtext("link") or ""})
+    out.sort(key=lambda x: -x["t"])
+    return out[:n]
+
+
+def update_news(prev):
+    if prev and NOW - prev.get("updated", 0) < 55 * 60:
+        return prev
+    print("  Actualités…")
+    syms = [s for s in ALL if GROUP.get(s) in NEWS_GROUPS]
+    par = dict((prev or {}).get("par") or {})
+
+    def one(s):
+        name = ALL[s]
+        return s, news_for(f'"{name}" bourse' if GROUP[s] == "cac40" else f'"{name}" action')
+    for s, items in pmap(one, syms, 6):
+        if items is not None:
+            par[s] = items
+    general = news_for("CAC 40 Bourse de Paris", 15)
+    return {"updated": int(NOW), "general": general if general is not None else (prev or {}).get("general", []), "par": par}
+
+
+# ------------------------------------------------------------------ calendrier (résultats, dividendes) — 1 fois par jour
+def yahoo_session():
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    try:
+        http_get("https://fc.yahoo.com", opener=op, timeout=10)
+    except Exception:
+        pass  # répond 404 mais dépose le cookie
+    crumb = http_get("https://query2.finance.yahoo.com/v1/test/getcrumb", opener=op, timeout=10).decode().strip()
+    if not crumb or "<" in crumb:
+        raise ValueError("pas de jeton Yahoo")
+    return op, crumb
+
+
+def update_agenda(prev):
+    today = datetime.now(PARIS).strftime("%Y-%m-%d")
+    if prev and prev.get("date") == today and prev.get("ok"):
+        return prev
+    print("  Calendrier…")
+    try:
+        op, crumb = yahoo_session()
+    except Exception as e:
+        print(f"  ! calendrier indisponible ({e}) : on garde l'ancien")
+        return {**(prev or {"par": {}}), "ok": False}
+    syms = [s for s in ALL if GROUP.get(s) in EQUITY_GROUPS]
+
+    def one(s):
+        url = (f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(s)}"
+               f"?modules=calendarEvents,summaryDetail&crumb={urllib.parse.quote(crumb)}")
+        try:
+            r = json.loads(http_get(url, opener=op, timeout=12))["quoteSummary"]["result"][0]
+        except Exception:
+            return s, None
+        cal, sd = r.get("calendarEvents") or {}, r.get("summaryDetail") or {}
+        raw = lambda x: (x or {}).get("raw") if isinstance(x, dict) else None
+        ed = (cal.get("earnings") or {}).get("earningsDate") or []
+        return s, {k: v for k, v in {
+            "res": raw(ed[0]) if ed else None,
+            "exdiv": raw(cal.get("exDividendDate")) or raw(sd.get("exDividendDate")),
+            "paie": raw(cal.get("dividendDate")),
+            "divAn": raw(sd.get("dividendRate")),
+            "rdt": raw(sd.get("dividendYield")),
+        }.items() if v is not None}
+    par = dict((prev or {}).get("par") or {})
+    ok = 0
+    for s, v in pmap(one, syms, 6):
+        if v is not None:
+            par[s] = v
+            ok += 1
+    print(f"  Calendrier : {ok}/{len(syms)} valeurs")
+    return {"date": today, "ok": ok > len(syms) // 3, "par": par}
+
+
+# ------------------------------------------------------------------ alertes
+TYPES = {
+    "above": lambda v, c: f"cours > {money(v, c)}", "below": lambda v, c: f"cours < {money(v, c)}",
+    "dayUp": lambda v, c: f"hausse du jour > +{fr(v)} %", "dayDown": lambda v, c: f"baisse du jour > -{fr(v)} %",
+    "gainPct": lambda v, c: f"plus-value > +{fr(v)} %", "lossPct": lambda v, c: f"moins-value > -{fr(v)} %",
+    "weekUp": lambda v, c: f"hausse sur 5 jours > +{fr(v)} %", "weekDown": lambda v, c: f"baisse sur 5 jours > -{fr(v)} %",
+    "yearHigh": lambda v, c: "nouveau plus haut sur 1 an", "yearLow": lambda v, c: "nouveau plus bas sur 1 an",
+}
+DOWN_TYPES = {"below", "dayDown", "lossPct", "weekDown", "yearLow"}
+
+
+def condition(a, q, portfolio, h):
+    price, pct, v = q["price"], q.get("pct"), float(a.get("value") or 0)
+    pru = float((portfolio.get(a["sym"]) or {}).get("pru") or 0)
+    t, perf = a["type"], (h or {}).get("perf") or {}
+    if t == "above": return price >= v
+    if t == "below": return price <= v
+    if t == "dayUp" and pct is not None: return pct >= v
+    if t == "dayDown" and pct is not None: return pct <= -v
+    if t == "gainPct" and pru: return (price / pru - 1) * 100 >= v
+    if t == "lossPct" and pru: return (price / pru - 1) * 100 <= -v
+    if t == "weekUp" and "w" in perf: return perf["w"] >= v
+    if t == "weekDown" and "w" in perf: return perf["w"] <= -v
+    if t == "yearHigh" and h and h.get("hi52"): return price > h["hi52"]
+    if t == "yearLow" and h and h.get("lo52"): return price < h["lo52"]
+    return None
+
+
+def check_alerts(quotes, hist, config, state):
+    portfolio = config.get("portfolio") or {}
+    fired = []
+    for a in config.get("alerts") or []:
+        if not isinstance(a, dict) or a.get("type") not in TYPES or not a.get("id"):
+            continue
+        aid = str(a["id"])
+        st = state["alerts"].setdefault(aid, {"lastMet": False, "firedAt": None})
+        if not a.get("repeat") and st.get("firedAt"):
+            continue
+        q = quotes.get(a.get("sym"))
+        if not q:
+            continue
+        met = condition(a, q, portfolio, hist.get(a["sym"]))
+        if met is None:
+            continue
+        if met and not st.get("lastMet"):
+            st["firedAt"] = int(time.time() * 1000)
+            name = a.get("name") or ALL.get(a["sym"], a["sym"])
+            pct = q.get("pct") or 0
+            msg = (f"{name} : {TYPES[a['type']](float(a.get('value') or 0), q.get('cur'))} — "
+                   f"cours {money(q['price'], q.get('cur'))} ({'+' if pct >= 0 else ''}{fr(pct)} %)")
+            fired.append({"id": aid, "name": name, "msg": msg, "note": a.get("note", ""), "down": a["type"] in DOWN_TYPES})
+            state["history"].append({"id": aid, "t": st["firedAt"], "price": q["price"]})
+        st["lastMet"] = met
+    return fired
+
+
 def is_today(q, now):
-    """Vrai si le cours date bien de la séance du jour (évite les faux signaux avant l'ouverture / jours fériés)."""
     t = q.get("t") if q else None
     return bool(t) and datetime.fromtimestamp(t, PARIS).date() == now.date()
 
@@ -90,106 +360,7 @@ def seuil_mouvement():
         return 10.0
 
 
-def page_url():
-    repo = env("GITHUB_REPOSITORY")  # « proprietaire/depot », fourni par GitHub
-    if "/" not in repo:
-        return ""
-    owner, name = repo.split("/", 1)
-    return f"https://{owner.lower()}.github.io/{name}/"
-
-
-# ------------------------------------------------------------------ cours
-def fetch(symbol):
-    last_err = None
-    for host in ("query1", "query2"):
-        url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/"
-               + urllib.parse.quote(symbol) + "?range=1d&interval=5m")
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"})
-        try:
-            with urllib.request.urlopen(req, timeout=15) as r:
-                res = json.load(r)["chart"]["result"][0]
-            meta = res["meta"]
-            closes = [c for c in (res.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if c is not None]
-            price = meta.get("regularMarketPrice") or (closes[-1] if closes else None)
-            prev = meta.get("chartPreviousClose") or meta.get("previousClose")
-            if price is None:
-                raise ValueError("pas de cours")
-            r2 = lambda x: round(x, 3) if isinstance(x, (int, float)) else None
-            return symbol, {
-                "price": r2(price), "prev": r2(prev),
-                "chg": r2(price - prev) if prev else None,
-                "pct": round((price - prev) / prev * 100, 3) if prev else None,
-                "low": r2(meta.get("regularMarketDayLow")), "high": r2(meta.get("regularMarketDayHigh")),
-                "t": meta.get("regularMarketTime"),
-                "spark": [round(c, 2) for c in closes[-48:]],
-            }
-        except Exception as e:
-            last_err = e
-            time.sleep(1)
-    print(f"  ! {symbol} : {last_err}")
-    return symbol, None
-
-
-def fetch_all():
-    syms = [INDEX] + list(STOCKS)
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        return {s: q for s, q in ex.map(fetch, syms) if q}
-
-
-# ------------------------------------------------------------------ alertes
-TYPES = {
-    "above": lambda v: f"cours > {fr(v)} €", "below": lambda v: f"cours < {fr(v)} €",
-    "dayUp": lambda v: f"hausse du jour > +{fr(v)} %", "dayDown": lambda v: f"baisse du jour > -{fr(v)} %",
-    "gainPct": lambda v: f"plus-value > +{fr(v)} %", "lossPct": lambda v: f"moins-value > -{fr(v)} %",
-}
-
-
-def condition(a, q, portfolio):
-    price, pct, v = q["price"], q.get("pct"), float(a["value"])
-    pru = float((portfolio.get(a["sym"]) or {}).get("pru") or 0)
-    t = a["type"]
-    if t == "above": return price >= v
-    if t == "below": return price <= v
-    if t == "dayUp" and pct is not None: return pct >= v
-    if t == "dayDown" and pct is not None: return pct <= -v
-    if t == "gainPct" and pru: return (price / pru - 1) * 100 >= v
-    if t == "lossPct" and pru: return (price / pru - 1) * 100 <= -v
-    return None
-
-
-def check_alerts(quotes, config, state):
-    portfolio = config.get("portfolio") or {}
-    fired = []
-    seen = set()
-    for a in config.get("alerts") or []:
-        if not isinstance(a, dict) or a.get("type") not in TYPES or not a.get("id"):
-            continue
-        aid = str(a["id"])
-        seen.add(aid)
-        st = state["alerts"].setdefault(aid, {"lastMet": False, "firedAt": None})
-        if not a.get("repeat") and st.get("firedAt"):
-            continue  # alerte « une fois » déjà déclenchée
-        q = quotes.get(a.get("sym"))
-        if not q:
-            continue
-        met = condition(a, q, portfolio)
-        if met is None:
-            continue
-        if met and not st.get("lastMet"):
-            st["firedAt"] = int(time.time() * 1000)
-            name = a.get("name") or STOCKS.get(a["sym"], a["sym"])
-            pct = q.get("pct") or 0
-            msg = f"{name} : {TYPES[a['type']](float(a['value']))} — cours {fr(q['price'])} € ({'+' if pct >= 0 else ''}{fr(pct)} %)"
-            fired.append({"id": aid, "name": name, "msg": msg, "note": a.get("note", ""),
-                          "down": a["type"] in ("below", "dayDown", "lossPct")})
-            state["history"].append({"id": aid, "t": st["firedAt"], "price": q["price"]})
-        st["lastMet"] = met
-    return fired
-
-
-# ------------------------------------------------------------------ gros mouvements
 def check_movers(quotes, state, now, seuil):
-    """Toute valeur du CAC 40 qui bouge de ±seuil % dans la journée (une notif par valeur et par sens, par jour)."""
     if seuil <= 0:
         return []
     today = now.strftime("%Y-%m-%d")
@@ -199,22 +370,18 @@ def check_movers(quotes, state, now, seuil):
     out = []
     for sym, name in STOCKS.items():
         q = quotes.get(sym)
-        if not q or q.get("pct") is None or not is_today(q, now):
+        if not q or q.get("pct") is None or not is_today(q, now) or abs(q["pct"]) < seuil:
             continue
-        pct = q["pct"]
-        if abs(pct) < seuil:
-            continue
-        key = sym + ("+" if pct > 0 else "-")
+        key = sym + ("+" if q["pct"] > 0 else "-")
         if key in mv["sent"]:
             continue
         mv["sent"].append(key)
-        out.append({"name": name, "down": pct < 0,
-                    "msg": f"{name} : {'+' if pct >= 0 else ''}{fr(pct)} % aujourd'hui — cours {fr(q['price'])} €"})
+        out.append({"name": name, "down": q["pct"] < 0,
+                    "msg": f"{name} : {'+' if q['pct'] >= 0 else ''}{fr(q['pct'])} % aujourd'hui — cours {fr(q['price'])} €"})
     state["movers"] = mv
     return out
 
 
-# ------------------------------------------------------------------ récap de clôture
 def recap_due(now, state):
     if env("RECAP", "1") == "0" or now.weekday() >= 5:
         return False
@@ -223,39 +390,35 @@ def recap_due(now, state):
 
 
 def build_recap(quotes, config, state, now, force=False):
-    def sign(p):
-        return f"{'+' if p >= 0 else ''}{fr(p)} %"
+    sign = lambda p: f"{'+' if p >= 0 else ''}{fr(p)} %"
     rows = [(STOCKS[s], quotes[s]) for s in STOCKS
             if quotes.get(s) and quotes[s].get("pct") is not None and (force or is_today(quotes[s], now))]
     if len(rows) < 5:
-        return None  # pas de séance aujourd'hui (jour férié) ou cours indisponibles
+        return None
     rows.sort(key=lambda r: r[1]["pct"], reverse=True)
     lines = []
     idx = quotes.get(INDEX)
     if idx and idx.get("pct") is not None:
         lines.append(f"CAC 40 : {fr(idx['price'])} pts ({sign(idx['pct'])})")
-    lines.append("")
-    lines.append("📈 Plus fortes hausses :")
+    lines += ["", "📈 Plus fortes hausses :"]
     lines += [f"  {n} {sign(q['pct'])} ({fr(q['price'])} €)" for n, q in rows[:3]]
     lines.append("📉 Plus fortes baisses :")
     lines += [f"  {n} {sign(q['pct'])} ({fr(q['price'])} €)" for n, q in reversed(rows[-3:])]
     mine = []
     for a in (config.get("alerts") or []):
-        if isinstance(a, dict) and a.get("sym") in STOCKS and a["sym"] not in mine:
+        if isinstance(a, dict) and a.get("sym") in ALL and a["sym"] not in mine:
             mine.append(a["sym"])
     for s in (config.get("portfolio") or {}):
-        if s in STOCKS and s not in mine:
+        if s in ALL and s not in mine:
             mine.append(s)
     mine = [s for s in mine if quotes.get(s) and quotes[s].get("pct") is not None]
     if mine:
-        lines.append("")
-        lines.append("👀 Tes valeurs :")
-        lines += [f"  {STOCKS[s]} {sign(quotes[s]['pct'])} ({fr(quotes[s]['price'])} €)" for s in mine]
+        lines += ["", "👀 Tes valeurs :"]
+        lines += [f"  {ALL[s]} {sign(quotes[s]['pct'])} ({money(quotes[s]['price'], quotes[s].get('cur'))})" for s in mine]
     start = int(datetime(now.year, now.month, now.day, tzinfo=PARIS).timestamp() * 1000)
     ids = {str(a.get("id")) for a in (config.get("alerts") or []) if isinstance(a, dict)}
     n = sum(1 for h in state.get("history", []) if (h.get("t") or 0) >= start and str(h.get("id")) in ids)
-    lines.append("")
-    lines.append(f"🔔 Alertes déclenchées aujourd'hui : {n}")
+    lines += ["", f"🔔 Alertes déclenchées aujourd'hui : {n}"]
     return "\n".join(lines)
 
 
@@ -302,7 +465,6 @@ def send_mail(subject, text, to=None):
 
 # ------------------------------------------------------------------ utilisateurs (toi + invités)
 def decrypt(text, key):
-    """Déchiffre le contenu de alertes/<nom>.txt (format CAC40v1:… produit par l'appli)."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     text = re.sub(r"\s+", "", text)
     if not text.startswith("CAC40v1:"):
@@ -319,7 +481,7 @@ def load_users():
     try:
         config = json.loads(raw) if raw else {}
     except json.JSONDecodeError:
-        print("⚠ Le secret ALERTES n'est pas valide : recopie-le depuis la page (bouton « Copier mes alertes »).")
+        print("⚠ Le secret ALERTES n'est pas valide : recopie-le depuis l'appli (bouton « Copier mes alertes »).")
         config = {}
     users.append({"nom": "proprietaire", "config": config, "ntfy": None, "email": None})
     for i in range(1, 6):
@@ -355,39 +517,67 @@ def main():
     manual = env("MANUAL") == "1"
     test = env("TEST") == "1"
     force_recap = env("FORCE_RECAP") == "1"
+    state_path = os.path.join(DATA, "state.json")
 
     if test:
         print("Test des notifications…")
         print(" ", send_ntfy("✅ Test – Alertes CAC 40", "Si tu vois ceci, les notifications fonctionnent !", priority=3))
         print(" ", send_mail("✅ Test – Alertes CAC 40", "Si tu lis ceci, les e-mails d'alerte fonctionnent."))
 
-    state = load(STATE_FILE, {"alerts": {}, "history": []})
+    state = load(state_path, {"alerts": {}, "history": []})
     state.setdefault("alerts", {}); state.setdefault("history", [])
+
+    # Données déjà publiées : on repart d'elles (le site garde les cours même si Yahoo ne répond pas)
+    print(f"{now:%d/%m %H:%M} : lecture des données publiées…")
+    prev_quotes = fetch_previous("quotes.json") or {"quotes": {}}
+    prev_hist = dict(zip(ALL, pmap(lambda s: fetch_previous(f"hist/{safe(s)}.json"), list(ALL), 12)))
+    prev_news, prev_agenda = fetch_previous("news.json"), fetch_previous("agenda.json")
+    save(os.path.join(DATA, "quotes.json"), prev_quotes)
+    for s, h in prev_hist.items():
+        if h:
+            save(os.path.join(DATA, "hist", safe(s) + ".json"), h)
+    for name, d in (("news.json", prev_news), ("agenda.json", prev_agenda)):
+        if d:
+            save(os.path.join(DATA, name), d)
+
     if not manual and not market_window(now) and not recap_due(now, state):
-        print(f"{now:%d/%m %H:%M} : Bourse fermée, rien à faire.")
+        print("Bourse fermée, rien à faire.")
         return 0
 
-    print(f"{now:%d/%m %H:%M} : récupération des cours…")
-    quotes = fetch_all()
+    print(f"  récupération des cours ({len(ALL)} valeurs)…")
+    res = pmap(get_quote, list(ALL), 8)
+    quotes = {s: q for s, q, _ in res if q}
     if len(quotes) < 5:
-        print("Trop peu de cours récupérés (Yahoo indisponible ?). On réessaiera au prochain passage.")
+        print("Trop peu de cours récupérés (Yahoo indisponible ?). On garde les derniers cours publiés.")
         return 0 if not test else 1
     print(f"  {len(quotes)} cours récupérés.")
-    save(QUOTES_FILE, {"updated": int(time.time()), "open": market_window(now), "quotes": quotes})
-    in_session = market_window(now)
+    # une valeur momentanément indisponible garde son dernier cours connu
+    for s, q in (prev_quotes.get("quotes") or {}).items():
+        if s in ALL and s not in quotes:
+            quotes[s] = {**q, "stale": True}
+    save(os.path.join(DATA, "quotes.json"), {"updated": int(time.time()), "open": market_window(now), "quotes": quotes})
+
+    print("  historiques…")
+    jmap = {s: j for s, _, j in res}
+    hist = dict(pmap(lambda s: (s, update_hist(s, quotes.get(s), jmap.get(s), prev_hist.get(s))), list(ALL), 8))
+    for s, h in hist.items():
+        if h:
+            save(os.path.join(DATA, "hist", safe(s) + ".json"), h)
+
+    news = update_news(prev_news)
+    save(os.path.join(DATA, "news.json"), news)
+    agenda = update_agenda(prev_agenda)
+    save(os.path.join(DATA, "agenda.json"), agenda)
 
     users = load_users()
-    active = in_session or manual
-    fired_by = {u["nom"]: (check_alerts(quotes, u["config"], state) if active else []) for u in users}
+    active = market_window(now) or manual
+    fired_by = {u["nom"]: (check_alerts(quotes, hist, u["config"], state) if active else []) for u in users}
     movers = check_movers(quotes, state, now, seuil_mouvement()) if active else []
-    # oublie les alertes supprimées (de tout le monde)
     seen = {str(a.get("id")) for u in users for a in (u["config"].get("alerts") or []) if isinstance(a, dict)}
     state["alerts"] = {k: v for k, v in state["alerts"].items() if k in seen}
     state["history"] = state["history"][-200:]
-    state["checked"] = int(time.time())
-    state["counts"] = {u["nom"]: len(u["config"].get("alerts") or []) for u in users}
-    state["count"] = state["counts"]["proprietaire"]
-    save(STATE_FILE, state)
+    for k in ("checked", "count", "counts"):   # anciennes clés : maintenant dans status.json
+        state.pop(k, None)
 
     do_recap = force_recap or recap_due(now, state)
     for u in users:
@@ -410,12 +600,13 @@ def main():
                 print(f"    📊 Récap de clôture envoyé à {who}")
                 print("      ", send_ntfy(f"📊 Clôture du {now:%d/%m}", recap, priority=3, topic=topic))
                 print("      ", send_mail(f"📊 Récap CAC 40 – clôture du {now:%d/%m}", recap, to=to))
-            else:
-                print("    Pas de séance aujourd'hui : pas de récap.")
     if do_recap and not force_recap:
         state["recapDate"] = now.strftime("%Y-%m-%d")
 
-    save(STATE_FILE, state)
+    save(state_path, state)
+    save(os.path.join(DATA, "status.json"), {
+        "checked": int(time.time()), "counts": {u["nom"]: len(u["config"].get("alerts") or []) for u in users},
+        "nb": len(quotes), "agendaOk": bool(agenda.get("ok")), "news": news.get("updated")})
     return 0
 
 
