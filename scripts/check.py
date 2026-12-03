@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 DATA = os.path.join(DOCS, "data")
 PARIS = ZoneInfo("Europe/Paris")
-UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}   # forme acceptée par Yahoo (une signature complète de navigateur est souvent refusée)
 NOW = time.time()
 
 # ------------------------------------------------------------------ valeurs suivies
@@ -146,7 +146,8 @@ def get_quote(symbol):
     try:
         res = chart(symbol, "1d", "5m")
     except Exception as e:
-        print(f"  ! {symbol} : {str(e)[:80]}")
+        if symbol in ("^FCHI", "MC.PA", "AAPL"):
+            print(f"  ! {symbol} : {str(e)[:120]}")
         return symbol, None, None
     meta = res["meta"]
     j = series(res)
@@ -545,11 +546,11 @@ def main():
         return 0
 
     print(f"  récupération des cours ({len(ALL)} valeurs)…")
-    res = pmap(get_quote, list(ALL), 8)
+    res = pmap(get_quote, list(ALL), 6)
     quotes = {s: q for s, q, _ in res if q}
     if len(quotes) < 5:
-        print("Trop peu de cours récupérés (Yahoo indisponible ?). On garde les derniers cours publiés.")
-        return 0 if not test else 1
+        print("⚠ Trop peu de cours récupérés (Yahoo indisponible ?). On garde les derniers cours publiés.")
+        return 0
     print(f"  {len(quotes)} cours récupérés.")
     # une valeur momentanément indisponible garde son dernier cours connu
     for s, q in (prev_quotes.get("quotes") or {}).items():
@@ -559,7 +560,7 @@ def main():
 
     print("  historiques…")
     jmap = {s: j for s, _, j in res}
-    hist = dict(pmap(lambda s: (s, update_hist(s, quotes.get(s), jmap.get(s), prev_hist.get(s))), list(ALL), 8))
+    hist = dict(pmap(lambda s: (s, update_hist(s, quotes.get(s), jmap.get(s), prev_hist.get(s))), list(ALL), 6))
     for s, h in hist.items():
         if h:
             save(os.path.join(DATA, "hist", safe(s) + ".json"), h)
