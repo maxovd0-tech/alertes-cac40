@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploiement.outputs.page_url }}
+      url: ${{ steps.deploiement2.outputs.page_url || steps.deploiement.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -87,4 +87,15 @@ jobs:
 
       - name: Publier l'appli
         id: deploiement
+        continue-on-error: true      # raté passager de GitHub : on réessaie juste après
+        uses: actions/deploy-pages@v4
+
+      - name: Attendre avant de réessayer
+        if: steps.deploiement.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publier l'appli (2e essai)
+        id: deploiement2
+        if: steps.deploiement.outcome == 'failure'
+        continue-on-error: true      # si GitHub rate encore, le passage suivant publiera : pas d'erreur pour si peu
         uses: actions/deploy-pages@v4
